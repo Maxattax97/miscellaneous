@@ -12,6 +12,8 @@ ensure_chezmoi() {
     previous_dir="$(pwd)"
     cd "${HOME}" && curl -sfL https://git.io/chezmoi | sh
     cd "$previous_dir" || exit
+    PATH="${HOME}/bin:${PATH}"
+    hash -r
 }
 
 apply_dotfiles() {

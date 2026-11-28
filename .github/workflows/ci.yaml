@@ -27,6 +27,7 @@ jobs:
         uses: super-linter/super-linter@4ce20838b8ab83717e78138c5b3a1407148e0918 # v8.7.0
         env:
           MULTI_STATUS: false
+          ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: false
           VALIDATE_JSCPD: false
           # The repository mixes legacy dotfile snippets and active scripts;
           # keep ShellCheck semantic checks without rewriting those files.
