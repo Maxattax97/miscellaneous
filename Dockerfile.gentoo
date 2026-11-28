@@ -12,7 +12,7 @@ COPY --chown=root:root config/portage/repos.conf/ /etc/portage/repos.conf/
 # This is a rolling image, so package versions are intentionally unlocked.
 # hadolint ignore=DL3041
 RUN curl -o /usr/share/openpgp-keys/gentoo-release.asc https://qa-reports.gentoo.org/output/service-keys.gpg && \
-	emerge --sync && \
+	( emerge --sync || { sleep 15 && emerge --sync; } || { sleep 30 && emerge --sync; } ) && \
 	CFLAGS="-O2 -pipe" \
 	CXXFLAGS="-O2 -pipe" \
 	FCFLAGS="-O2 -pipe" \
