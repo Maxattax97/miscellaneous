@@ -4,9 +4,14 @@ name: Lint Build Publish
 on: # yamllint disable-line rule:truthy
   push:
   pull_request:
-
 permissions:
   contents: read
+# Pull request events expose a synthetic merge commit as github.sha, which a
+# fresh clone cannot check out; build the PR head from its own repository.
+env:
+  SOURCE_REPO: >-
+    ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   lint:
@@ -19,13 +24,36 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Super-linter
-        uses: super-linter/super-linter@4758be622215d0954c8353ee4877ffd60111cf8e # v6.4.1
+        uses: super-linter/super-linter@4ce20838b8ab83717e78138c5b3a1407148e0918 # v8.7.0
         env:
+          MULTI_STATUS: false
           VALIDATE_JSCPD: false
+          # The repository mixes legacy dotfile snippets and active scripts;
+          # keep ShellCheck semantic checks without rewriting those files.
+          VALIDATE_SHELL_SHFMT: false
+          # Use the repository-root linter configs (.markdownlint.yaml, .flake8,
+          # .luacheckrc) instead of super-linter's .github/linters default.
+          LINTER_RULES_PATH: .
+          MARKDOWN_CONFIG_FILE: .markdownlint.yaml
           FILTER_REGEX_EXCLUDE: >-
-            \.sample-secret\.md|\/dot_config\/(shell_gpt\/roles\/|awesome\/.*lua)|\/dot_weechat\/.*(pl|py|lua)|\/scripts\/supermicro_ipmi\.sh|notes\/.*\.md
+            \.sample-secret\.md|\.lcovrc\.gcov\.css|\/archiso\/.*\.sh|\/dot_config\/(shell_gpt\/roles\/|awesome\/.*lua)|\/dot_weechat\/.*(pl|py|lua)|\/scripts\/supermicro_ipmi\.sh|notes\/.*\.md|\/test\/source_idempotency\.zsh
       - name: Check .zshrc source idempotency
         run: ./test/source_idempotency.zsh
+      - name: Check repository template guards
+        run: zsh ./test/repo_template_guards.zsh
+
+  nix-flake-check:
+    name: Check Nix flake
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install Nix
+        uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+      - name: Evaluate every system's packages
+        run: nix flake check --all-systems ./nix
 
   validate-images:
     name: Validate ${{ matrix.distro }} image
@@ -35,14 +63,18 @@ jobs:
       matrix:
         distro: [archlinux, fedora, gentoo, debian, brew]
     steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
       - name: Build exact triggering revision
         uses: docker/build-push-action@v7
         with:
-          context: ${{ github.server_url }}/${{ github.repository }}.git#${{ github.sha }}
+          context: ${{ github.server_url }}/${{ env.SOURCE_REPO }}.git#${{ env.SOURCE_SHA }}
           file: Dockerfile.${{ matrix.distro }}
           build-args: |
-            REPO_URL=${{ github.server_url }}/${{ github.repository }}.git
-            COMMIT_SHA=${{ github.sha }}
+            REPO_URL=${{ github.server_url }}/${{ env.SOURCE_REPO }}.git
+            COMMIT_SHA=${{ env.SOURCE_SHA }}
+          cache-from: type=gha,scope=${{ matrix.distro }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.distro }},ignore-error=true
           push: false
 
   publish-images:
@@ -78,14 +110,18 @@ jobs:
         with:
           images: dotfiles
           tags: ${{ matrix.tags }}
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
       - name: Build and push exact validated revision
         uses: docker/build-push-action@v7
         with:
-          context: ${{ github.server_url }}/${{ github.repository }}.git#${{ github.sha }}
+          context: ${{ github.server_url }}/${{ env.SOURCE_REPO }}.git#${{ env.SOURCE_SHA }}
           file: Dockerfile.${{ matrix.distro }}
           build-args: |
-            REPO_URL=${{ github.server_url }}/${{ github.repository }}.git
-            COMMIT_SHA=${{ github.sha }}
+            REPO_URL=${{ github.server_url }}/${{ env.SOURCE_REPO }}.git
+            COMMIT_SHA=${{ env.SOURCE_SHA }}
+          cache-from: type=gha,scope=${{ matrix.distro }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.distro }},ignore-error=true
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

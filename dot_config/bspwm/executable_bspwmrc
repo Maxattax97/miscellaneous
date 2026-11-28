@@ -41,26 +41,23 @@ function runOnce() {
     logfile="${3}"
     args="${*:4}"
 
-    existing_pid="$(pidof "$cmd")"
-    existing_pid_code=$?
-
-    if [ $existing_pid_code -eq 0 ]; then
+    if pidof "$cmd" > /dev/null; then
         echo "$cmd is already running, skipping ..."
         return
     fi
 
     exec_str="${cmd} ${args}"
 
-    if [ -n $logfile ]; then
-        if [ ! -d $bspwm_log_root ]; then
-            mkdir -p $bspwm_log_root
+    if [ -n "$logfile" ]; then
+        if [ ! -d "$bspwm_log_root" ]; then
+            mkdir -p "$bspwm_log_root"
         fi
 
-        echo "=== BSPWM LOG BEGIN @ $(date -Iseconds) ===" > ${bspwm_log_root}/${logfile}
+        echo "=== BSPWM LOG BEGIN @ $(date -Iseconds) ===" > "${bspwm_log_root}/${logfile}"
         exec_str="${exec_str} >>${bspwm_log_root}/${logfile} 2>&1"
     fi
 
-    if [ $fork = true ]; then
+    if [ "$fork" = true ]; then
         exec_str="${exec_str} &"
     fi
 
@@ -99,13 +96,13 @@ runOnce st true st.log
 runOnce dunst true dunst.log
 runOnce copyq true copyq.log
 
-if [[ "$HOSTNAME" == "Maxattax-Arch" ]]; then
+if [[ $HOSTNAME == "Maxattax-Arch" ]]; then
     runOnce brave true brave.log --profile-directory="Default" # Personal
 
     if [[ -x "$(command -v nextcloud)" ]]; then
         runOnce nextcloud true nextcloud.log --background
     fi
-elif [[ "$HOSTNAME" == "mocull-endeavor" ]]; then
+elif [[ $HOSTNAME == "mocull-endeavor" ]]; then
     runOnce brave true brave.log --profile-directory="Profile 2" # Work
     runOnce brave true brave.log --profile-directory="Profile 3" # Personal
 
@@ -146,8 +143,7 @@ if (xrandr --prop | grep -q '031e0104b55021783b64f5ad5049a322'); then
 fi
 
 while true; do
-    pidof picom >> /dev/null 2>&1
-    if [ $? -ne 0 ]; then
+    if ! pidof picom >> /dev/null 2>&1; then
         if [ ! -s "${HOME}/.cache/max_enable_picom" ]; then
             echo "1" > "${HOME}/.cache/max_enable_picom"
         fi

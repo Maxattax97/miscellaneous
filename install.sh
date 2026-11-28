@@ -43,6 +43,72 @@ confirm() {
             ;;
     esac
 }
+
+# Install Homebrew formulae (or casks with a leading --cask).  --quiet hides the
+# "already installed" warnings on re-runs, and one failing package is retried
+# alone so it cannot abort the rest of the batch.
+brew_install() {
+    local kind="--formula" package failed=""
+    if [ "${1:-}" = "--cask" ]; then
+        kind="--cask"
+        shift
+    fi
+    if brew install --quiet "$kind" "$@"; then
+        return 0
+    fi
+    for package in "$@"; do
+        brew install --quiet "$kind" "$package" || failed+=" $package"
+    done
+    if [ -n "$failed" ]; then
+        echo "Homebrew could not install:${failed}; continuing" >&2
+    fi
+}
+
+# uv tool puts executables here (uv's own lookup order); later checks such as
+# `command -v headroom` need it on PATH during this run, not only in new shells.
+PATH="${UV_TOOL_BIN_DIR:-${XDG_BIN_HOME:-${HOME}/.local/bin}}:${PATH}"
+
+# Print a package's normalized name (lowercase, '-' for '_' and '.'), the form
+# that both `uv tool list` and `pipx list --short` print.
+normalized_package_name() {
+    printf '%s' "$1" | tr '[:upper:]_.' '[:lower:]--'
+}
+
+# Whether uv already manages a tool.
+uv_tool_installed() {
+    uv tool list 2> /dev/null | grep "^$(normalized_package_name "$1") v" > /dev/null
+}
+
+# Uninstall the named packages from pipx, if pipx has them.  pipx removes only
+# executables that link into its own venvs, so uv-owned ones survive.
+pipx_uninstall() {
+    local package name
+    command -v pipx > /dev/null 2>&1 || return 0
+    for package in "$@"; do
+        name="$(normalized_package_name "$package")"
+        if pipx list --short 2> /dev/null | grep "^${name} " > /dev/null; then
+            echo "Removing ${package} from pipx"
+            pipx uninstall "$name" > /dev/null || echo "pipx could not uninstall ${package}; continuing" >&2
+        fi
+    done
+}
+
+# Install a uv tool unless uv already manages it, then drop any pipx copy;
+# failures continue and keep the pipx copy.  --force takes over executables another installer
+# left in the shared bin directory.  Arguments after the package are passed to
+# `uv tool install`.
+uv_tool_install_missing() {
+    local package="$1"
+    shift
+    if ! uv_tool_installed "$package"; then
+        if uv tool install --force "$@" "$package"; then
+            pipx_uninstall "$package"
+        else
+            echo "uv could not install ${package}; continuing" >&2
+        fi
+    fi
+}
+
 if [ -n "${AUTOMATED}" ]; then
     AUTOMATED_PACMAN_FLAGS="--noconfirm"
 else
@@ -79,11 +145,16 @@ setup_zsh() {
 
     current_user="${USER:-$(id -un)}"
     current_shell="${SHELL:-}"
-    if passwd_entry="$(getent passwd "$current_user")"; then
+    if command -v getent > /dev/null 2>&1 \
+        && passwd_entry="$(getent passwd "$current_user")"; then
         current_shell="${passwd_entry##*:}"
+    elif command -v dscl > /dev/null 2>&1 \
+        && dscl_entry="$(dscl . -read "/Users/${current_user}" UserShell 2> /dev/null)"; then
+        # macOS keeps login shells in Directory Services, not /etc/passwd.
+        current_shell="${dscl_entry##* }"
     fi
 
-    if [[ "${current_shell##*/}" != "zsh" ]]; then
+    if [[ ${current_shell##*/} != "zsh" ]]; then
         if [ -n "${AUTOMATED}" ]; then
             sudo chsh -s "$zsh_path" "$current_user"
         else
@@ -95,10 +166,59 @@ setup_zsh() {
     fi
 }
 
-if [[ "$(uname)" == "Darwin" ]]; then
-    # iTerm2 reads preferences from the repo rather than via chezmoi.
-    defaults write com.googlecode.iterm2 PrefsCustomFolder -string "${MISC_DIR}/config/iterm2"
-    defaults write com.googlecode.iterm2 LoadPrefsFromCustomFolder -bool true
+nix_profile_elements() {
+    local jq=(jq)
+    if ! [[ -x "$(command -v jq)" ]]; then
+        jq=(nix run nixpkgs#jq --)
+    fi
+    nix profile list --json \
+        | "${jq[@]}" -r '.elements | to_entries[] | [.key, (.value.originalUrl // ""), (.value.attrPath // ""), (.value.priority // 5)] | @tsv'
+}
+
+# Nix: one profile entry per flake, so this repo never depends on a separate toolchain
+# flake (detected by a flake URL ending in dev-tools). The entry gets a lower priority
+# (higher number) than Nix's default 5, so any tool both flakes ship resolves to that
+# flake instead of aborting.
+NIX_PROFILE_PRIORITY=10
+install_nix_packages() {
+    local flake="path:${MISC_DIR}/nix" attr=all elements current="" name url attr_path priority
+    elements="$(nix_profile_elements)" || elements=""
+    if printf '%s\n' "$elements" | awk -F '\t' '$2 ~ /(^|[\/:])dev-tools(\.git)?([\/?#]|$)/ { found = 1 } END { exit !found }'; then
+        attr=personal
+    fi
+    while IFS=$'\t' read -r name url attr_path priority; do
+        if [ "$url" != "$flake" ] && [[ $url != "${flake}?"* ]]; then
+            continue
+        fi
+        if [[ $attr_path == *".${attr}" ]] && [ "$priority" = "$NIX_PROFILE_PRIORITY" ]; then
+            current="$name"
+        else
+            # #all contains #personal, so switching sets must drop the other entry first;
+            # an entry at another priority is re-added so the toolchain flake still wins overlaps.
+            nix profile remove "$name"
+        fi
+    done <<< "$elements"
+    if [ -n "$current" ]; then
+        nix profile upgrade "$current"
+    else
+        nix profile add --priority "$NIX_PROFILE_PRIORITY" "${flake}#${attr}" \
+            || nix profile install --priority "$NIX_PROFILE_PRIORITY" "${flake}#${attr}"
+    fi
+    if [ -d "${HOME}/.nix-profile/bin" ]; then
+        PATH="${HOME}/.nix-profile/bin:${PATH}"
+    fi
+    # Not in nixpkgs; uv keeps its own Python, so it survives brew and Nix upgrades.
+    if [[ -x "$(command -v uv)" ]]; then
+        uv tool install flake8-pyproject || echo "Unable to install flake8-pyproject; continuing"
+    fi
+}
+
+# Optional, so automation never installs it (see confirm).
+if [[ -x "$(command -v nix)" ]] && confirm "Would you like to install packages from the Nix flake (nix/)? [y/N] " n; then
+    install_nix_packages
+    NIX_PACKAGES=1
+else
+    echo "Skipping Nix packages"
 fi
 
 if [ -n "${AUTOMATED}" ]; then
@@ -108,189 +228,224 @@ else
 fi
 case "$response" in
     [yY][eE][sS] | [yY])
+        if ! command -v wtp > /dev/null 2>&1; then
+            bash "${MISC_DIR}/scripts/install-wtp.sh" || echo "Unable to install wtp; continuing"
+        fi
         # TODO: install brew if we detect its a Mac
         # /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
         # TODO: Verify weechat plugins are installed (probably aren't).
+        # Each list starts with what the Nix flakes lack; the tools nix/packages.txt
+        # (or the toolchain flake) provides are added only when the Nix flake was not installed.
         if [[ -x "$(command -v dnf)" ]]; then
             # gem needs ruby-devel on Fedora.
             # Not sure if other distros offer python3-virtualenv
-            sudo dnf install -y \
-                bat \
-                btop \
-                chezmoi \
-                cargo \
-                ctags \
-                curl \
-                dnf-plugins-core \
-                fastfetch \
-                gcc \
-                git \
-                git-delta \
-                git-crypt \
-                git-lfs \
-                hostname \
-                gnupg2 \
-                keychain \
-                make \
-                neovim \
-                newsboat \
-                nodejs \
-                nodejs-npm \
-                pipx \
-                python3 \
-                python3-neovim \
-                python3-pip \
-                python3-virtualenv \
-                ripgrep \
-                ruby-devel \
-                rubygems \
-                tmux \
-                util-linux-user \
-                weechat \
-                xsel \
-                zsh
+            packages=(
+                cargo
+                dnf-plugins-core
+                gcc
+                python3-neovim
+                python3-pip
+                ruby-devel
+                rubygems
+                util-linux-user
+                xsel
+            )
+            if [ -z "${NIX_PACKAGES:-}" ]; then
+                packages+=(
+                    bat
+                    btop
+                    chezmoi
+                    ctags
+                    curl
+                    fastfetch
+                    gh
+                    git
+                    git-delta
+                    git-crypt
+                    git-lfs
+                    gnupg2
+                    keychain
+                    make
+                    neovim
+                    newsboat
+                    nodejs
+                    nodejs-npm
+                    uv
+                    python3
+                    python3-virtualenv
+                    ripgrep
+                    tmux
+                    weechat
+                    zsh
+                )
+            fi
+            sudo dnf install -y "${packages[@]}"
         elif [[ -x "$(command -v brew)" ]]; then
             # macOS has outdated version of curl, make, binutils, gcc
             # macOS login needs pinentry-mac in order to complete gpg git commit signing
-            brew install \
-                bat \
-                binutils \
-                btop \
-                chezmoi \
-                ctags \
-                curl \
-                fastfetch \
-                findutils \
-                gcc \
-                gh \
-                git \
-                git-delta \
-                git-crypt \
-                git-lfs \
-                gnupg \
-                gsed \
-                keychain \
-                libtool \
-                make \
-                neovim \
-                newsboat \
-                node \
-                pipx \
-                pkg-config \
-                python \
-                ripgrep \
-                rtk \
-                tmux \
-                virtualenv \
-                weechat \
-                xsel \
-                zsh
+            packages=(
+                gcc
+                herdr
+                xsel
+            )
+            if [ -z "${NIX_PACKAGES:-}" ]; then
+                packages+=(
+                    bat
+                    binutils
+                    btop
+                    chezmoi
+                    ctags
+                    curl
+                    fastfetch
+                    findutils
+                    gh
+                    git
+                    git-delta
+                    git-crypt
+                    git-lfs
+                    gnupg
+                    gsed
+                    keychain
+                    libtool
+                    make
+                    neovim
+                    newsboat
+                    node
+                    uv
+                    pkg-config
+                    python
+                    ripgrep
+                    rtk
+                    tmux
+                    virtualenv
+                    weechat
+                    zsh
+                )
+            fi
+            brew_install "${packages[@]}"
 
             if [ -z "${AUTOMATED}" ]; then
-                brew install \
+                brew_install \
                     pinentry-mac
             fi
 
         elif [[ -x "$(command -v emerge)" ]]; then
             # Possibly missing: npm, python3-neovim
-            sudo emerge --noreplace \
-                app-admin/chezmoi \
-                app-misc/bat \
-                app-crypt/gnupg \
-                app-editors/neovim \
-                app-misc/fastfetch \
-                app-misc/tmux \
-                app-shells/zsh \
-                dev-build/make \
-                dev-lang/python \
-                dev-lang/ruby \
-                dev-python/pip \
-                dev-python/pipx \
-                dev-python/virtualenv \
-                dev-ruby/rubygems \
-                dev-util/ctags \
-                dev-vcs/git \
-                dev-util/git-delta \
-                dev-vcs/git-crypt \
-                dev-vcs/git-lfs \
-                net-irc/weechat \
-                net-libs/nodejs \
-                net-misc/curl \
-                net-misc/keychain \
-                net-news/newsboat \
-                sys-apps/ripgrep \
-                sys-apps/util-linux \
-                sys-devel/gcc \
-                sys-process/btop \
+            packages=(
+                dev-lang/ruby
+                dev-python/pip
+                dev-ruby/rubygems
+                sys-apps/util-linux
+                sys-devel/gcc
                 x11-misc/xsel
+            )
+            if [ -z "${NIX_PACKAGES:-}" ]; then
+                packages+=(
+                    app-crypt/gnupg
+                    app-editors/neovim
+                    app-misc/fastfetch
+                    app-misc/tmux
+                    app-shells/zsh
+                    dev-build/make
+                    dev-lang/python
+                    dev-python/uv
+                    dev-python/virtualenv
+                    dev-util/ctags
+                    dev-vcs/git
+                    dev-util/git-delta
+                    dev-vcs/git-crypt
+                    dev-vcs/git-lfs
+                    net-irc/weechat
+                    net-libs/nodejs
+                    net-misc/curl
+                    net-misc/keychain
+                    net-news/newsboat
+                    sys-apps/bat
+                    sys-apps/ripgrep
+                    sys-process/btop
+                )
+            fi
+            sudo emerge --noreplace "${packages[@]}"
         elif [[ -x "$(command -v apt-get)" ]]; then
             # git-delta is distributed as a release .deb, not through apt.
-            sudo apt-get install -y \
-                bat \
-                btop \
-                chezmoi \
-                universal-ctags \
-                curl \
-                fastfetch \
-                gcc \
-                git \
-                git-crypt \
-                git-lfs \
-                gpg \
-                keychain \
-                make \
-                neovim \
-                newsboat \
-                nodejs \
-                npm \
-                pipx \
-                python3 \
-                python3-pip \
-                python3-pynvim \
-                python3-virtualenv \
-                ripgrep \
-                ruby-rubygems \
-                tmux \
-                weechat \
-                xsel \
-                zsh
+            packages=(
+                gcc
+                python3-pip
+                python3-pynvim
+                ruby-rubygems
+                xsel
+            )
+            if [ -z "${NIX_PACKAGES:-}" ]; then
+                packages+=(
+                    bat
+                    btop
+                    curl
+                    fastfetch
+                    git
+                    git-crypt
+                    git-lfs
+                    gpg
+                    keychain
+                    make
+                    neovim
+                    newsboat
+                    nodejs
+                    npm
+                    python3
+                    python3-virtualenv
+                    ripgrep
+                    tmux
+                    universal-ctags
+                    weechat
+                    zsh
+                )
+            fi
+            sudo apt-get update
+            sudo apt-get install -y "${packages[@]}"
         elif [[ -x "$(command -v pacman)" ]]; then
-            sudo pacman -Syu --needed "$AUTOMATED_PACMAN_FLAGS" \
-                bat \
-                btop \
-                chezmoi \
-                ctags \
-                curl \
-                gcc \
-                git \
-                git-delta \
-                git-crypt \
-                git-lfs \
-                github-cli \
-                gnupg \
-                keychain \
-                make \
-                neovim \
-                newsboat \
-                nodejs \
-                npm \
-                python \
-                python-pip \
-                python-pipx \
-                python-pynvim \
-                python-virtualenv \
-                ripgrep \
-                rubygems \
-                tmux \
-                weechat \
-                xsel \
-                zsh
+            packages=(
+                gcc
+                python-pip
+                python-pynvim
+                rubygems
+                xsel
+            )
+            if [ -z "${NIX_PACKAGES:-}" ]; then
+                packages+=(
+                    bat
+                    btop
+                    chezmoi
+                    ctags
+                    curl
+                    git
+                    git-delta
+                    git-crypt
+                    git-lfs
+                    github-cli
+                    gnupg
+                    keychain
+                    make
+                    neovim
+                    newsboat
+                    nodejs
+                    npm
+                    python
+                    uv
+                    python-virtualenv
+                    ripgrep
+                    tmux
+                    weechat
+                    zsh
+                )
+            fi
+            sudo pacman -Syu --needed "$AUTOMATED_PACMAN_FLAGS" "${packages[@]}"
 
             if [[ -x "$(command -v yay)" ]]; then
-                yay -Syu "$AUTOMATED_PACMAN_FLAGS" \
-                    aws-cli-v2 \
-                    fastfetch \
-                    --needed
+                packages=(aws-cli-v2)
+                if [ -z "${NIX_PACKAGES:-}" ]; then
+                    packages+=(fastfetch)
+                fi
+                yay -Syu "$AUTOMATED_PACMAN_FLAGS" "${packages[@]}" --needed
             fi
         elif [[ -x "$(command -v pkg)" ]]; then
             sudo pkg install \
@@ -314,7 +469,7 @@ case "$response" in
                 node \
                 npm \
                 py311-pip \
-                py311-pipx \
+                uv \
                 py311-pynvim \
                 py311-virtualenv \
                 python \
@@ -334,29 +489,50 @@ case "$response" in
             curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh
         fi
 
+        if [[ ! -x "$(command -v herdr)" ]]; then
+            curl -fsSL https://herdr.dev/install.sh | sh
+        fi
+
         if [[ -x "$(command -v pip2)" ]]; then
             pip2 install --user \
                 neovim
         fi
 
-        if [[ -x "$(command -v pipx)" ]]; then
-            pipx install ansible
-            pipx install ansible-core
-            pipx install ansible-lint
-            pipx install ansible-navigator
-            pipx install argcomplete
-            pipx install bandit
-            pipx install black
-            pipx install flake8
-            pipx install flake8-pyproject
-            pipx install huggingface_hub
-            pipx install isort
-            pipx install molecule
-            pipx install pynvim
-            pipx install poetry
-            pipx install pre-commit
-            pipx install thefuck
-            pipx install tmuxp
+        # Debian has no uv package; the standalone installer covers it and anything else without one.
+        if [[ ! -x "$(command -v uv)" ]]; then
+            curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh
+            PATH="${HOME}/.local/bin:${PATH}"
+        fi
+
+        # A pipx uv would shadow the uv installed above, so drop it once another uv is on PATH.
+        if type -aP uv | grep -v "^$(pipx environment --value PIPX_BIN_DIR 2> /dev/null)/uv$" > /dev/null; then
+            pipx_uninstall uv
+            hash -r
+        fi
+        # No longer used; drop copies earlier installs left behind.
+        pipx_uninstall thefuck shell-gpt
+        if [[ -x "$(command -v uv)" ]] && uv_tool_installed shell-gpt; then
+            uv tool uninstall shell-gpt > /dev/null || echo "uv could not uninstall shell-gpt; continuing" >&2
+        fi
+
+        if [ -n "${NIX_PACKAGES:-}" ]; then
+            echo "Python tools come from the Nix flake"
+        elif [[ -x "$(command -v uv)" ]]; then
+            uv_tool_install_missing ansible --with-executables-from ansible-core,ansible-lint
+            # ansible-core and ansible-lint provide ansible's executables; pipx installed them separately.
+            uv_tool_installed ansible && pipx_uninstall ansible-core ansible-lint
+            uv_tool_install_missing ansible-navigator
+            uv_tool_install_missing argcomplete
+            uv_tool_install_missing bandit
+            uv_tool_install_missing black
+            uv_tool_install_missing flake8
+            uv_tool_install_missing flake8-pyproject
+            uv_tool_install_missing huggingface_hub
+            uv_tool_install_missing isort
+            uv_tool_install_missing molecule
+            uv_tool_install_missing poetry
+            uv_tool_install_missing pre-commit
+            uv_tool_install_missing tmuxp
         elif [[ -x "$(command -v pip3)" ]]; then
             pip3 install --user \
                 ansible \
@@ -370,10 +546,9 @@ case "$response" in
                 isort \
                 neovim \
                 poetry \
-                thefuck \
                 tmuxp
         else
-            echo "You need to install pipx / pip3"
+            echo "You need to install uv / pip3"
         fi
 
         # Official standalone Codex installer (no npm dependency).
@@ -391,7 +566,9 @@ case "$response" in
         esac
 
         # TODO: install LTS node via NVM which is installed via ZSH.
-        if [[ -x "$(command -v npm)" ]]; then
+        if [ -n "${NIX_PACKAGES:-}" ]; then
+            echo "npm tools come from the Nix flake"
+        elif [[ -x "$(command -v npm)" ]]; then
             mkdir -p "${HOME}/.local/bin" "${HOME}/.local/lib"
             npm config set prefix "${HOME}/.local"
             npm install -g neovim
@@ -404,10 +581,14 @@ case "$response" in
         fi
 
         if [[ -x "$(command -v gem)" ]]; then
-            if ! gem install neovim; then
+            if ! gem install --no-document neovim; then
                 echo "Unable to install the optional Neovim Ruby provider; continuing"
             fi
-            gem install taskjuggler
+            if [ -n "${NIX_PACKAGES:-}" ]; then
+                echo "TaskJuggler comes from the Nix flake"
+            elif ! gem install --no-document taskjuggler; then
+                echo "Unable to install the optional TaskJuggler tooling; continuing"
+            fi
         else
             echo "You need to install gem"
         fi
@@ -416,53 +597,23 @@ case "$response" in
         mkdir -p "${HOME}/.gnupg"
         chmod u+rwx,go-rwx "${HOME}/.gnupg"
 
-        if [ -z "${AUTOMATED}" ]; then
-            # Pull GPG keys for max.ocull@protonmail.com
-            gpg --receive-keys 9AC8DC8D17BA0401CBD0F4E16077844530A4A68E
+        # Restart dirmngr so a running one picks up the dirmngr.conf linked above.
+        gpgconf --kill dirmngr 2> /dev/null || true
 
-            # Gentoo keys
-            gpg --keyserver hkps://keys.gentoo.org --receive-keys 13EBBDBEDE7A12775DFDB1BABB572E0E2D182910
+        # Pull GPG keys for max.ocull@protonmail.com
+        gpg --receive-keys 9AC8DC8D17BA0401CBD0F4E16077844530A4A68E \
+            || echo "Unable to fetch the max.ocull@protonmail.com GPG key; continuing"
 
-            # FreeBSD team keys
-            curl -s https://docs.freebsd.org/pgpkeys/pgpkeys.txt | gpg --import
+        # AWS CLI Team. This key is required by the optional AWS CLI signature
+        # verification below; keep it in the installer keyring.
+        # A bare keyserver host name means hkp on port 11371, so name hkps explicitly.
+        gpg --keyserver hkps://keyserver.ubuntu.com --receive-keys FB5DB77FD5C118B80511ADA8A6310ACC4672475C \
+            || echo "Unable to fetch the AWS CLI GPG key; AWS CLI signature verification will fail"
 
-            # Linux Kernel
-            # https://www.kernel.org/signature.html
-            ## Linus Torvalds
-            gpg --receive-keys ABAF11C65A2970B130ABE3C479BE3E4300411886
-            ## Greg Kroah-Hartman
-            gpg --receive-keys 647F28654894E3BD457199BE38DBBDC86092693E
-            ## Sasha Levin
-            gpg --receive-keys E27E5D8A3403A2EF66873BBCDEA66FF797772CDC
-            ## Ben Hutchings
-            gpg --receive-keys AC2B29BD34A6AFDDB3F68F35E7BFC8EC95861109
-            ## Seth Forshee, maintainer of wireless-regdb who has a built-in key in the kernel
-            gpg --receive-keys 2ABCA7498D83E1D32D51D3B5AB4800A62DB9F73A
-
-            # Arch Linux Official Keys
-            # https://archlinux.org/master-keys/
-            ## Florian Pritz
-            gpg --receive-keys 91FFE0700E80619CEB73235CA88E23E377514E00
-            ## Levente Polyak
-            gpg --receive-keys D8AFDDA07A5B6EDFA7D8CCDAD6D055F927843F1C
-            ## David Runge
-            gpg --receive-keys 2AC0A42EFB0B5CBC7A0402ED4DC95B6D7BE9892E
-            ## Johannes Löthberg
-            gpg --receive-keys 69E6471E3AE065297529832E6BA0F5A2037F4F41
-            ## Leonidas Spyropoulos
-            gpg --receive-keys 3572FA2A1B067F22C58AF155F8B821B42A6FDCD7
-
-            # AWS CLI Team
-            gpg --keyserver keyserver.ubuntu.com --receive-keys FB5DB77FD5C118B80511ADA8A6310ACC4672475C
-
-            # Github CLI: opensource+cli@github.com
-            ## You may need this:
-            ## https://github.com/cli/cli/issues/9569
-            gpg --receive-keys 2C6106201985B60E6C7AC87323F3D4EA75716059
-
-            # Veracrypt
-            gpg --receive-keys 5069A233D55A0EEB174A5FC3821ACD02680D16DE
-        fi
+        # Do not bulk-import unrelated Gentoo, FreeBSD, kernel, Arch, GitHub
+        # CLI, or VeraCrypt keys here. None are used by this installer, and
+        # some keyservers publish keys without user IDs (which makes GnuPG
+        # fail with status 2 under `set -e`, as happened for Greg Kroah-Hartman).
 
         ;;
     *)
@@ -470,7 +621,7 @@ case "$response" in
         ;;
 esac
 
-if [[ "${dotfiles_applied}" -eq 0 ]]; then
+if [[ ${dotfiles_applied} -eq 0 ]]; then
     echo "Applying dotfiles from ${MISC_DIR} with chezmoi ..."
 
     if [[ ! -x "$(command -v chezmoi)" ]]; then
@@ -483,54 +634,94 @@ fi
 echo "Environment installation complete"
 
 setup_zsh
+# Integrations report agent sessions to herdr so panes can resume them.
+if [[ -x "$(command -v herdr)" ]] && confirm "Would you like to install the herdr Codex/OpenCode integrations and skill? [y/N] " n; then
+    herdr integration install codex || echo "herdr Codex integration failed" >&2
+    herdr integration install opencode || echo "herdr OpenCode integration failed" >&2
+    if [[ -x "$(command -v npx)" ]]; then
+        # --agent is variadic, so it must come last.
+        npx --yes skills add herdrdev/herdr --global --yes --skill herdr --agent codex opencode \
+            || echo "herdr skill installation failed" >&2
+    else
+        echo "Skipping herdr skill: npx is not installed."
+    fi
+fi
 
 headroom_active=0
+# Only Headroom releases with `headroom install` can manage the persistent
+# deployment.  Without a version floor, the resolver falls back to 0.2.15
+# (proxy only) when onnxruntime has no wheels for the default Python (3.15 from
+# Homebrew), so install with a Python that onnxruntime supports.  A pipx copy is
+# replaced so that uv owns Headroom too.
+headroom_spec='headroom-ai[all]>=0.44'
+headroom_python='3.14'
+headroom_supported() {
+    command -v headroom > /dev/null 2>&1 && headroom install apply --help > /dev/null 2>&1
+}
 if confirm "Would you like to install Headroom for persistent Codex/OpenCode compression? [y/N] " n; then
-    if command -v pipx > /dev/null 2>&1; then
-        pipx install 'headroom-ai[all]' || pipx upgrade 'headroom-ai[all]'
-        if command -v headroom > /dev/null 2>&1; then
-            if headroom install apply --profile coding --preset persistent-service --scope provider --providers manual --target codex --target opencode \
-                && curl -fsS http://127.0.0.1:8787/readyz > /dev/null \
-                && headroom wrap codex -- --version > /dev/null \
-                && headroom wrap opencode -- --version > /dev/null; then
-                headroom_active=1
-                echo "Headroom is ready. Lifecycle: headroom install status|start|stop|restart|remove --profile coding"
+    if command -v uv > /dev/null 2>&1; then
+        if ! uv_tool_installed headroom-ai || ! headroom_supported; then
+            # Distro uv builds may not download interpreters on demand.
+            if uv python install "$headroom_python" \
+                && uv tool install --force --python "$headroom_python" "$headroom_spec"; then
+                pipx_uninstall headroom-ai
             else
-                echo "Headroom setup failed; rolling back the coding deployment." >&2
-                headroom install remove --profile coding || true
+                echo "uv could not install ${headroom_spec} with Python ${headroom_python}." >&2
             fi
+        fi
+        if ! headroom_supported; then
+            echo "Skipping Headroom: no installed headroom-ai provides 'headroom install'." >&2
+        elif headroom install apply --profile coding --preset persistent-service --scope provider --providers manual --target codex --target opencode \
+            && curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8787/readyz > /dev/null \
+            && headroom wrap codex -- --version > /dev/null \
+            && headroom wrap opencode -- --version > /dev/null; then
+            headroom_active=1
+            echo "Headroom is ready. Lifecycle: headroom install status|start|stop|restart|remove --profile coding"
         else
-            echo "Headroom executable was not available after pipx installation." >&2
+            echo "Headroom setup failed; rolling back the coding deployment." >&2
+            headroom install remove --profile coding || true
         fi
     else
-        echo "Skipping Headroom: pipx is not installed."
+        echo "Skipping Headroom: uv is not installed."
     fi
 fi
 
 # Preserve the existing RTK integration when Headroom is declined. Headroom's
 # provider adapters supersede the managed RTK wrapper but never remove RTK.
 if [ "$headroom_active" -eq 0 ] && [[ -x "$(command -v rtk)" ]]; then
+    # RTK writes its managed instructions under ~/.claude.  The Brew image
+    # does not create that directory before running the installer.
+    mkdir -p "${HOME}/.claude"
     rtk init --global
 fi
 
 confirm "Would you like to install AWS CLI (v2)? [y/N] " n || true
 case "$response" in
     [yY][eE][sS] | [yY])
-        curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
-        curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip.sig" -o "awscliv2.sig"
-
-        gpg --verify "awscliv2.sig" "awscliv2.zip"
-        unzip awscliv2.zip
-
-        if [ -d "${HOME}/.local/share/aws-cli" ]; then
-            ./aws/install --bin-dir "${HOME}/.local/bin" --install-dir "${HOME}/.local/share/aws-cli" --update
+        # The signed bundle below only contains Linux x86_64 binaries.
+        if [[ "$(uname)" == "Darwin" ]]; then
+            if [[ -x "$(command -v brew)" ]]; then
+                brew_install awscli
+            else
+                echo "Skipping AWS CLI installation: Homebrew is not installed"
+            fi
         else
-            ./aws/install --bin-dir "${HOME}/.local/bin" --install-dir "${HOME}/.local/share/aws-cli"
+            curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+            curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip.sig" -o "awscliv2.sig"
+
+            gpg --verify "awscliv2.sig" "awscliv2.zip"
+            unzip awscliv2.zip
+
+            if [ -d "${HOME}/.local/share/aws-cli" ]; then
+                ./aws/install --bin-dir "${HOME}/.local/bin" --install-dir "${HOME}/.local/share/aws-cli" --update
+            else
+                ./aws/install --bin-dir "${HOME}/.local/bin" --install-dir "${HOME}/.local/share/aws-cli"
+            fi
+
+            rm -rf awscliv2.zip awscliv2.sig aws
+
+            AWS_CONFIG_FILE=/dev/null "${HOME}/.local/bin/aws" --version
         fi
-
-        rm -rf awscliv2.zip awscliv2.sig aws
-
-        AWS_CONFIG_FILE=/dev/null "${HOME}/.local/bin/aws" --version
         ;;
     *)
         echo "Skipping AWS CLI installation"
@@ -541,15 +732,20 @@ confirm "Would you like to add unofficial package repositories? [y/N] " n || tru
 case "$response" in
     [yY][eE][sS] | [yY])
         if [[ -x "$(command -v dnf)" ]]; then
-            sudo dnf install -y "https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm"
-            sudo dnf install -y "https://download1.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"
+            # Avoid downloading the release RPMs again when they are already installed.
+            if ! rpm --quiet -q rpmfusion-free-release; then
+                sudo dnf install -y "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm"
+            fi
+            if ! rpm --quiet -q rpmfusion-nonfree-release; then
+                sudo dnf install -y "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"
+            fi
 
             # Add repo for Brave
-            sudo dnf config-manager addrepo --from-repofile=https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo
+            sudo dnf config-manager addrepo --overwrite --from-repofile=https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo
             sudo rpm --import https://brave-browser-rpm-release.s3.brave.com/brave-core.asc
 
             # Add repo for Docker
-            sudo dnf config-manager addrepo --from-repofile=https://download.docker.com/linux/fedora/docker-ce.repo
+            sudo dnf config-manager addrepo --overwrite --from-repofile=https://download.docker.com/linux/fedora/docker-ce.repo
 
             # Import PGP key for VeraCrypt.
             sudo rpm --import https://www.idrix.fr/VeraCrypt/VeraCrypt_PGP_public_key.asc
@@ -563,11 +759,8 @@ case "$response" in
             # Add Copr repo for Bazel
             # This is WAY out of date. Do not use!
 
-            # Add Signal Desktop repo
-            sudo dnf config-manager addrepo --from-repofile="https://download.opensuse.org/repositories/network:im:signal/Fedora_$(rpm -E %fedora)/network:im:signal.repo"
-
             # Add Github CLI repo
-            sudo dnf config-manager addrepo --from-repofile=https://cli.github.com/packages/rpm/gh-cli.repo
+            sudo dnf config-manager addrepo --overwrite --from-repofile=https://cli.github.com/packages/rpm/gh-cli.repo
 
             # Update all the new repositories
             sudo dnf check-update --refresh
@@ -612,16 +805,6 @@ case "$response" in
                     ;;
             esac
 
-            confirm "Would you like to install Github CLI? [y/N] " n || true
-            case "$response" in
-                [yY][eE][sS] | [yY])
-                    sudo dnf install -y gh
-                    ;;
-                *)
-                    echo "Skipping Github CLI installation"
-                    ;;
-            esac
-
             if [ -n "${AUTOMATED}" ]; then
                 response='n'
             else
@@ -629,7 +812,9 @@ case "$response" in
             fi
             case "$response" in
                 [yY][eE][sS] | [yY])
-                    sudo dnf install -y signal-desktop
+                    sudo dnf install -y flatpak
+                    flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+                    flatpak install --user -y flathub org.signal.Signal
                     ;;
                 *)
                     echo "Skipping Signal Desktop installation"
@@ -860,50 +1045,119 @@ fi
 case "$response" in
     [yY][eE][sS] | [yY])
         if [[ -x "$(command -v dnf)" ]]; then
-            sudo dnf install \
-                brave-browser \
-                dex-autostart \
-                firefox \
-                flameshot \
-                fontawesome-fonts-all \
-                google-noto-color-emoji-fonts \
-                gparted \
-                inkscape \
-                libreoffice \
-                mpv \
-                nextcloud-client \
-                p7zip \
-                qalculate-gtk \
-                touchegg \
-                veracrypt \
-                zathura \
-                zathura-pdf-mupdf \
-                -y
+            packages=(
+                brave-browser
+                dex-autostart
+                firefox
+                flameshot
+                fontawesome-fonts-all
+                google-noto-color-emoji-fonts
+                gparted
+                inkscape
+                libreoffice
+                mpv
+                nextcloud-client
+                touchegg
+                zathura
+                zathura-pdf-mupdf
+            )
+            if [ -z "${NIX_PACKAGES:-}" ]; then
+                packages+=(
+                    p7zip
+                    qalculate-gtk
+                )
+            fi
+            sudo dnf install "${packages[@]}" -y
         elif [[ -x "$(command -v brew)" ]]; then
-            brew install \
-                ffmpeg \
-                minikube \
-                p7zip \
-                qalculate-gtk \
-                qemu \
-                rar
+            # The rar, flameshot, and mpv casks were disabled for failing the
+            # Gatekeeper check; unar extracts RAR archives and mpv is a formula.
+            packages=(
+                duti
+                minikube
+                mpv
+                unar
+            )
+            if [ -z "${NIX_PACKAGES:-}" ]; then
+                packages+=(
+                    ffmpeg
+                    p7zip
+                    qalculate-gtk
+                    qemu
+                )
+            fi
+            brew_install "${packages[@]}"
 
-            brew install --cask \
+            brew_install --cask \
                 brave-browser \
-                docker \
-                flameshot \
+                docker-desktop \
                 font-fontawesome \
                 font-noto-color-emoji \
+                ghostty \
                 inkscape \
-                iterm2 \
                 joplin \
                 libreoffice \
-                mpv \
                 nextcloud \
                 utm \
                 veracrypt \
                 vlc \
-                wireshark
+                wireshark-app
+
+            # The flameshot cask is disabled (fails Gatekeeper); nixpkgs builds it for darwin.
+            if [[ -x "$(command -v nix)" ]] && ! nix profile list 2> /dev/null | grep -q 'flameshot'; then
+                nix profile add nixpkgs#flameshot
+            fi
+
+            if [[ -x "$HOME/.nix-profile/bin/flameshot" ]]; then
+                flameshot_plist="$HOME/Library/LaunchAgents/org.flameshot.daemon.plist"
+                mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+                cat > "$flameshot_plist" << EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>org.flameshot.daemon</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>$HOME/.nix-profile/bin/flameshot</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+    <key>StandardOutPath</key>
+    <string>$HOME/Library/Logs/flameshot.log</string>
+    <key>StandardErrorPath</key>
+    <string>$HOME/Library/Logs/flameshot.log</string>
+</dict>
+</plist>
+EOF
+                launchctl bootout "gui/$(id -u)/org.flameshot.daemon" 2> /dev/null || true
+                launchctl bootstrap "gui/$(id -u)" "$flameshot_plist"
+            fi
+
+            # Spotlight/Launchpad skip Nix profile symlinks but index Finder aliases.
+            if [[ -x "$(command -v nix)" ]] && [[ -d "$HOME/.nix-profile/Applications" ]]; then
+                nix_apps="$HOME/Applications/Nix Apps"
+                mkdir -p "$nix_apps"
+                find "$nix_apps" -maxdepth 1 -name '*.app' -exec rm -rf {} +
+                for app in "$HOME/.nix-profile/Applications/"*.app; do
+                    [[ -e $app ]] || continue
+                    nix shell nixpkgs#mkalias -c mkalias "$(readlink -f "$app")" "$nix_apps/$(basename "$app")"
+                done
+            fi
+
+            # Make Ghostty the default app for shell scripts and executables.
+            # duti -s is idempotent, so re-running only reasserts the handlers.
+            if [[ "$(uname)" == "Darwin" ]] && [[ -x "$(command -v duti)" ]]; then
+                duti -s com.mitchellh.ghostty public.unix-executable all
+                duti -s com.mitchellh.ghostty com.apple.terminal.shell-script all
+            fi
         elif [[ -x "$(command -v emerge)" ]]; then
             # Possibly missing: brave-browser, touchegg
             sudo emerge --noreplace \
@@ -1001,7 +1255,8 @@ case "$response" in
             curl https://raw.githubusercontent.com/laurent22/joplin/dev/Joplin_install_and_update.sh | bash
         fi
 
-        if [[ ! -x "$(command -v veracrypt)" ]]; then
+        # The macOS cask installs an app bundle rather than a command.
+        if [[ ! -x "$(command -v veracrypt)" ]] && [ ! -d /Applications/VeraCrypt.app ]; then
             if [ -n "${AUTOMATED}" ]; then
                 response='n'
             else
@@ -1009,7 +1264,11 @@ case "$response" in
             fi
             case "$response" in
                 [yY][eE][sS] | [yY])
-                    xdg-open 'https://veracrypt.eu/en/Downloads.html'
+                    if [[ "$(uname)" == "Darwin" ]]; then
+                        open 'https://veracrypt.eu/en/Downloads.html'
+                    else
+                        xdg-open 'https://veracrypt.eu/en/Downloads.html'
+                    fi
                     ;;
                 *)
                     echo "Skipping VeraCrypt installation"
@@ -1019,9 +1278,10 @@ case "$response" in
 
         # Install yt-dlp, to nightly edition
         if [[ ! -x "$(command -v yt-dlp)" ]]; then
+            mkdir -p "${HOME}/.local/bin"
             curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o ~/.local/bin/yt-dlp
             chmod a+rx ~/.local/bin/yt-dlp
-            yt-dlp --update-to nightly
+            ~/.local/bin/yt-dlp --update-to nightly
         fi
         ;;
     *)
@@ -1050,7 +1310,15 @@ case "$response" in
 
             if [[ -x "$(command -v pacman)" ]]; then
                 sudo pacman -Syu --needed "$AUTOMATED_PACMAN_FLAGS" \
-                    gnome-browser-connector
+                    gnome-browser-connector \
+                    gnome-shell-extension-appindicator \
+                    gnome-shell-extension-gsconnect
+            elif [[ -x "$(command -v dnf)" ]]; then
+                sudo dnf install \
+                    gnome-shell-extension-appindicator \
+                    gnome-shell-extension-blur-my-shell \
+                    gnome-shell-extension-gsconnect \
+                    -y
             fi
 
             extensions=(
@@ -1061,11 +1329,40 @@ case "$response" in
                 "HeadsetControl@lauinger-clan.de"
             )
 
+            shell_version="$(gnome-shell --version | awk '{print $3}' | cut -d. -f1)"
+            ext_tmp="$(mktemp -d)"
+
             for extension in "${extensions[@]}"; do
-                # TODO: Need to download the extensions first.
-                # gnome-extensions install "$extension"
-                gnome-extensions enable "$extension"
+                # Check the filesystem, not `gnome-extensions list`: the running shell doesn't see
+                # distro-packaged extensions installed moments ago, which caused duplicate downloads.
+                if [[ ! -d "/usr/share/gnome-shell/extensions/${extension}" && ! -d "${HOME}/.local/share/gnome-shell/extensions/${extension}" ]]; then
+                    # Not packaged by the distro; fetch the build for this shell version from extensions.gnome.org.
+                    download_url="$(curl -fsSL "https://extensions.gnome.org/extension-info/?uuid=${extension}&shell_version=${shell_version}" \
+                        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("download_url") or "")' || true)"
+                    if [[ -z $download_url ]]; then
+                        echo "WARNING: no ${extension} build for GNOME Shell ${shell_version}; skipping"
+                        continue
+                    fi
+                    curl -fsSL -o "${ext_tmp}/${extension}.zip" "https://extensions.gnome.org${download_url}"
+                    gnome-extensions install --force "${ext_tmp}/${extension}.zip"
+                fi
             done
+            rm -rf "$ext_tmp"
+
+            # Newly installed extensions are not visible to the running shell until the next login,
+            # so `gnome-extensions enable` would fail. Add them to the enabled list directly instead.
+            gsettings set org.gnome.shell disable-user-extensions false
+            gsettings set org.gnome.shell enabled-extensions "$(
+                gsettings get org.gnome.shell enabled-extensions | python3 -c '
+import ast, sys
+raw = sys.stdin.read().strip().removeprefix("@as ")
+current = ast.literal_eval(raw) if raw else []
+for ext in sys.argv[1:]:
+    if ext not in current:
+        current.append(ext)
+print(repr(current))
+' "${extensions[@]}"
+            )"
 
             # Clear the bookmarks file
             printf "" > "${HOME}/.config/gtk-3.0/bookmarks"
@@ -1092,7 +1389,8 @@ case "$response" in
         ;;
 esac
 
-if [ -n "${AUTOMATED}" ]; then
+# st needs X11 and GNU install(1), so it is not offered on macOS.
+if [ -n "${AUTOMATED}" ] || [[ "$(uname)" == "Darwin" ]]; then
     response='n'
 else
     confirm "Would you like to attempt an install of Suckless Terminal (st)? [y/N] " n || true
@@ -1213,6 +1511,10 @@ case "$response" in
         git config --global merge.conflictStyle zdiff3
         git config --global --add difftool.prompt false
 
+        if [[ "$(uname)" == "Darwin" ]]; then
+            git config --global credential.helper osxkeychain
+        fi
+
         # Automatically set up remotes if they don't exist when pushing.
         git config --global push.autoSetupRemote true
 
@@ -1236,7 +1538,11 @@ case "$response" in
                 ssh-add "${HOME}/.ssh/id_rsa"
             fi
 
-            xsel --clipboard -i < "${HOME}/.ssh/id_rsa.pub" && echo "Key copied to clipboard"
+            if [[ "$(uname)" == "Darwin" ]]; then
+                pbcopy < "${HOME}/.ssh/id_rsa.pub" && echo "Key copied to clipboard"
+            else
+                xsel --clipboard -i < "${HOME}/.ssh/id_rsa.pub" && echo "Key copied to clipboard"
+            fi
             cat "${HOME}/.ssh/id_rsa.pub"
         fi
         ;;
@@ -1282,7 +1588,11 @@ case "$response" in
     [yY][eE][sS] | [yY])
         (
             version="27.2"
-            file="protoc-${version}-linux-x86_64.zip"
+            if [[ "$(uname)" == "Darwin" ]]; then
+                file="protoc-${version}-osx-universal_binary.zip"
+            else
+                file="protoc-${version}-linux-x86_64.zip"
+            fi
             curl -LO "https://github.com/protocolbuffers/protobuf/releases/download/v${version}/${file}"
             unzip "${file}" -d "${HOME}/.local"
             rm -f "${file}"
@@ -1338,7 +1648,12 @@ esac
 # https://github.com/LuaLS/lua-language-server
 # https://repology.org/project/lua-language-server/versions
 
-confirm "Would you like to setup WiFi? [y/N] " n || true
+# WiFi regulatory setup edits Linux-only files with GNU sed.
+if [[ "$(uname)" == "Darwin" ]]; then
+    response='n'
+else
+    confirm "Would you like to setup WiFi? [y/N] " n || true
+fi
 case "$response" in
     [yY][eE][sS] | [yY])
         if [[ -x "$(command -v dnf)" ]]; then
@@ -1404,7 +1719,12 @@ case "$response" in
         ;;
 esac
 
-confirm "Would you like to install /etc/ configurations with root? [y/N] " n || true
+# These are Linux system configurations (chrony, systemd, pacman, dnf).
+if [[ "$(uname)" == "Darwin" ]]; then
+    response='n'
+else
+    confirm "Would you like to install /etc/ configurations with root? [y/N] " n || true
+fi
 case "$response" in
     [yY][eE][sS] | [yY])
         sudo rm -f "/etc/chrony.conf"
@@ -1438,7 +1758,8 @@ case "$response" in
         ;;
 esac
 
-if [ -n "${AUTOMATED}" ]; then
+# This edits sshd_config with GNU sed and installs Xvfb, so it is Linux-only.
+if [ -n "${AUTOMATED}" ] || [[ "$(uname)" == "Darwin" ]]; then
     response='n'
 else
     confirm "Would you like to remotely share the clipboard over SSH on this system? [y/N] " n || true
@@ -1538,6 +1859,13 @@ case "$response" in
                 all-repository-fonts \
                 ttf-ms-fonts \
                 --needed
+        elif [[ -x "$(command -v dnf)" ]]; then
+            sudo dnf install \
+                dejavu-sans-fonts \
+                google-carlito-fonts \
+                google-roboto-slab-fonts \
+                liberation-fonts \
+                -y
         fi
         ./scripts/font-install.sh
 

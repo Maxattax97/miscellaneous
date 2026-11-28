@@ -1,5 +1,8 @@
 #!/usr/bin/env zsh
 # shellcheck shell=bash
+# ShellCheck has no zsh parser. These diagnostics are false positives for zsh
+# special parameters, values consumed by plugins, and dynamic startup files.
+# shellcheck disable=SC1090,SC1091,SC2016,SC2029,SC2034,SC2139,SC2154
 
 # Prevent aliases created by an earlier source from rewriting function bodies
 # while this file is parsed again. Aliases remain defined and are re-enabled at
@@ -82,13 +85,20 @@ zshrc_enter_tmux() {
         return
     fi
 
+    # herdr panes are already multiplexed; attaching tmux there recurses.
+    if [[ "$HERDR_ENV" = "1" ]]; then
+        zshrc_display_banner
+        return
+    fi
+
     if [[ -n "$(command -v tmux)" ]]; then
         if type tmuxp > /dev/null 2>&1 && tmuxp --help > /dev/null 2>&1; then
             if [[ -z "$TMUX" ]]; then
                 # If we haven't entered tmux yet, then load the tmuxp
                 # configuration for the current host, and attach if it already
                 # exists.
-                local host_config="${HOME}/.tmuxp/$(hostname).yaml"
+                local host_config
+                host_config="${HOME}/.tmuxp/$(hostname).yaml"
                 if [ -s "${host_config}" ]; then
                     exec tmuxp load -y "${host_config}"
                 else
@@ -119,7 +129,7 @@ zshrc_auto_window_title() {
 
         # if $2 is unset use $1 as default
         # if it is set and empty, leave it as is
-        : ${2=$1}
+        : "${2=$1}"
 
         case "$TERM" in
             cygwin|xterm*|putty*|rxvt*|ansi)
@@ -142,13 +152,13 @@ zshrc_auto_window_title() {
                 fi
                 ;;
             *)
-                if [[ "$TERM_PROGRAM" == "iTerm.app" ]]; then
+                if [[ "$TERM_PROGRAM" == "ghostty" ]]; then
                     print -Pn "\e]2;$2:q\a" # set window name
                     print -Pn "\e]1;$1:q\a" # set tab name
                 else
                     # Try to use terminfo to set the title
                     # If the feature is available set title
-                    if [[ -n "$terminfo[fsl]" ]] && [[ -n "$terminfo[tsl]" ]]; then
+                    if [[ -n "${terminfo[fsl]}" ]] && [[ -n "${terminfo[tsl]}" ]]; then
                         echoti tsl
                         print -Pn "$1"
                         echoti fsl
@@ -173,7 +183,7 @@ zshrc_auto_window_title() {
             return
         fi
 
-        title $ZSH_THEME_TERM_TAB_TITLE_IDLE $ZSH_THEME_TERM_TITLE_IDLE
+        title "$ZSH_THEME_TERM_TAB_TITLE_IDLE" "$ZSH_THEME_TERM_TITLE_IDLE"
     }
 
     # Runs before executing the command
@@ -208,8 +218,10 @@ zshrc_auto_window_title() {
             emulate -L zsh
 
             # Percent-encode the pathname.
-            local URL_PATH="$(omz_urlencode -P $PWD)"
-            [[ $? != 0 ]] && return 1
+            local URL_PATH
+            if ! URL_PATH="$(omz_urlencode -P "$PWD")"; then
+                return 1
+            fi
 
             # Undocumented Terminal.app-specific control sequence
             printf '\e]7;%s\a' "file://$HOST$URL_PATH"
@@ -232,7 +244,7 @@ zshrc_setup_completion() {
     # zstyle ':completion:*' format '> Completing %d ...'
     # zstyle ':completion:*' insert-unambiguous true
     # shellcheck disable=SC2296
-    zstyle ":completion:*:default" list-colors ${(s.:.)LS_COLORS}
+    zstyle ":completion:*:default" list-colors "${(s.:.)LS_COLORS}"
     # zstyle ':completion:*' list-prompt %SAt %p: Hit TAB for more, or the character to insert%s
     # zstyle ':completion:*' matcher-list '' 'm:{[:lower:]}={[:upper:]}' 'm:{[:lower:][:upper:]}={[:upper:][:lower:]}' 'l:|=* r:|=*'
     # zstyle ':completion:*' max-errors 4
@@ -298,7 +310,7 @@ zshrc_setup_completion() {
 
     # Use caching so that commands like apt and dpkg complete are useable
     zstyle ':completion::complete:*' use-cache 1
-    zstyle ':completion::complete:*' cache-path $ZSH_CACHE_DIR
+    zstyle ':completion::complete:*' cache-path "$ZSH_CACHE_DIR"
 
     # Don't complete uninteresting users
     zstyle ':completion:*:*:*:users' ignored-patterns \
@@ -320,9 +332,9 @@ zshrc_setup_completion() {
     # if [[ $COMPLETION_WAITING_DOTS = true ]]; then
     expand-or-complete-with-dots() {
         # toggle line-wrapping off and back on again
-        [[ -n "$terminfo[rmam]" && -n "$terminfo[smam]" ]] && echoti rmam
+        [[ -n "${terminfo[rmam]}" && -n "${terminfo[smam]}" ]] && echoti rmam
         print -Pn "%{%F{red}......%f%}"
-        [[ -n "$terminfo[rmam]" && -n "$terminfo[smam]" ]] && echoti smam
+        [[ -n "${terminfo[rmam]}" && -n "${terminfo[smam]}" ]] && echoti smam
 
         zle expand-or-complete
         zle redisplay
@@ -332,7 +344,7 @@ zshrc_setup_completion() {
     bindkey "^I" expand-or-complete-with-dots
     # fi
 
-    zstyle :compinstall filename '~/.zshrc'
+    zstyle :compinstall filename "$HOME/.zshrc"
 
     if type rustup > /dev/null 2>&1; then
         if [[ ! -s "${HOME}/.zsh_completions/_rustup" ]]; then
@@ -346,14 +358,21 @@ zshrc_setup_completion() {
 
     # Load `awscli`'s completions if available.
     # NOTE: These are bash completions!
-    local aws_completer_path="$(command -v aws_completer)"
-    if [ -x $aws_completer_path ]; then
+    local aws_completer_path
+    aws_completer_path="$(command -v aws_completer)"
+    if [ -x "$aws_completer_path" ]; then
         complete -C "$aws_completer_path" aws
     fi
 
     if type gh > /dev/null 2>&1; then
         if [[ ! -s "${HOME}/.zsh_completions/_gh" ]]; then
             gh completion -s zsh > "${HOME}/.zsh_completions/_gh"
+        fi
+    fi
+
+    if type herdr > /dev/null 2>&1; then
+        if [[ ! -s "${HOME}/.zsh_completions/_herdr" ]]; then
+            herdr completion zsh > "${HOME}/.zsh_completions/_herdr"
         fi
     fi
 
@@ -398,12 +417,6 @@ zshrc_setup_completion() {
             mise completion zsh > "${HOME}/.zsh_completions/_mise"
         fi
     fi
-
-    #if type pipx > /dev/null 2>&1; then
-        #if [ ! -s "${HOME}/.zsh_completions/_pipx" ]; then
-            #register-python-argcomplete pipx > "${HOME}/.zsh_completions/_pipx"
-        #fi
-    #fi
 
     # Takes a lot of extra time ...
     #if type molecule > /dev/null 2>&1; then
@@ -458,6 +471,7 @@ zshrc_autoload() {
 
     if [[ "${ZSHRC_LOAD_COMPLETIONS:-1}" == "1" ]]; then
         autoload -Uz compinit && compinit
+        [ -s "${HOME}/.bun/_bun" ] && source "${HOME}/.bun/_bun"
         autoload -Uz bashcompinit && bashcompinit # TODO: I don't think this is working right.
         autoload -Uz promptinit && promptinit
     fi
@@ -730,7 +744,7 @@ zshrc_zplug() {
         zplug "mfaerevaag/wd", as:command, use:"wd.sh", hook-load:"wd() { . $ZPLUG_REPOS/mfaerevaag/wd/wd.sh }"
         # For some reason, the hook doesn't always work...
         wd() {
-            . $ZPLUG_REPOS/mfaerevaag/wd/wd.sh
+            . "$ZPLUG_REPOS/mfaerevaag/wd/wd.sh"
         }
         # Add zsh completion for this plugin.
         if [[ -d "${HOME}/.zplug/repos/mfaerevaag/wd/" ]]; then
@@ -787,9 +801,6 @@ zshrc_zplug() {
         # Really annoying and doesn't seem to work right?
         #zplug "hkupty/ssh-agent"
 
-        zplug "plugins/thefuck", from:oh-my-zsh
-        bindkey "^f" fuck-command-line
-
         zplug "MichaelAquilina/zsh-autoswitch-virtualenv"
 
         if ! zplug check; then
@@ -830,12 +841,12 @@ zshrc_extensions() {
 
 zshrc_display_banner() {
     if ( ! "$zshrc_low_power" ); then
-        if type fastfetch > /dev/null 2>&1; then
-            fastfetch
-        elif type neofetch > /dev/null 2>&1; then
-            neofetch --disable "packages"
-        elif type screenfetch > /dev/null 2>&1; then
-            screenfetch -d '-pkgs,wm,de,res,gtk;+disk' -E
+        if (( $+commands[fastfetch] )); then
+            "${commands[fastfetch]}"
+        elif (( $+commands[neofetch] )); then
+            "${commands[neofetch]}" --disable "packages"
+        elif (( $+commands[screenfetch] )); then
+            "${commands[screenfetch]}" -d '-pkgs,wm,de,res,gtk;+disk' -E
             echo
         fi
 
@@ -931,15 +942,25 @@ zshrc_set_path() {
             export CPPFLAGS
         fi
 
-        if type gsed > /dev/null 2>&1; then
-            # Make the gsed application universal for this system!
-            if [ ! -e "${HOME}/.local/bin/sed" ]; then
-                mkdir -p "${HOME}/.local/bin"
-                ln -s "$(command -v gsed)" "${HOME}/.local/bin/sed"
-                echo "NOTE: GNU gsed is now linked to sed in ${HOME}/.local/bin; you are no longer using BSD sed!"
-            fi
+        # Link sed to gsed; repair a link left dangling or stale when gsed moves (e.g. Homebrew to Nix).
+        gsed_path="$(command -v gsed 2> /dev/null)"
+        if [[ "$gsed_path" == /* ]] && [[ "$(readlink "${HOME}/.local/bin/sed" 2> /dev/null)" != "$gsed_path" ]]; then
+            mkdir -p "${HOME}/.local/bin"
+            ln -sfn "$gsed_path" "${HOME}/.local/bin/sed"
         fi
+        unset gsed_path
     fi
+
+    # The Nix installer appends its profiles; move them ahead of brew and /usr/bin.
+    local _nix_bin _rest
+    for _nix_bin in /nix/var/nix/profiles/default/bin "${HOME}/.nix-profile/bin"; do
+        if [ -d "$_nix_bin" ]; then
+            _rest=":${PATH}:"
+            _rest="${_rest//:${_nix_bin}:/:}"
+            _rest="${_rest#:}"
+            PATH="${_nix_bin}:${_rest%:}"
+        fi
+    done
 
     zshrc_add_path "${HOME}/.local/bin" before
 
@@ -962,19 +983,24 @@ zshrc_set_path() {
     # Dynamically add the ruby gem paths.
     if type gem > /dev/null 2>&1; then
         # Sometimes this path doesn't exist.
-        local user_gem_path=$(gem env user_gemdir 2>/dev/null)
-        if [ $? -eq 0 ]; then
+        local user_gem_path
+        if user_gem_path=$(gem env user_gemdir 2>/dev/null); then
             zshrc_add_path "${user_gem_path}/bin" before
         fi
 
-        local gem_path=$(gem env gemdir 2>/dev/null)
-        if [ $? -eq 0 ]; then
+        local gem_path
+        if gem_path=$(gem env gemdir 2>/dev/null); then
             zshrc_add_path "${gem_path}/bin" before
         fi
     fi
 
     zshrc_add_path "${HOME}/.config/yarn/global/node_modules/.bin" before
     zshrc_add_path "${HOME}/.yarn/bin" before
+
+    if [ -d "${HOME}/.bun" ]; then
+        export BUN_INSTALL="${HOME}/.bun"
+        zshrc_add_path "${BUN_INSTALL}/bin" before
+    fi
 
     # Miscellaneous paths
     zshrc_add_path "${HOME}/.SpaceVim/bin" before
@@ -1010,7 +1036,7 @@ zshrc_load_library() {
     }
 
     mirrorweb() {
-        wget --mirror --page-requisites --no-parent --adjust-extension --convert-links --recursive --level=inf --continue --no-clobber $@
+        wget --mirror --page-requisites --no-parent --adjust-extension --convert-links --recursive --level=inf --continue --no-clobber "$@"
     }
 
     # Download and run a curl based Party Parrot animation.
@@ -1209,14 +1235,15 @@ zshrc_load_library() {
     }
 
     bomb() {
+        # shellcheck disable=SC2264 # This intentionally defines a fork bomb.
         bomb | bomb &
     }
 
     tone() {
-        (speaker-test --frequency $1 --test sine > /dev/null 2>&1) &
+        (speaker-test --frequency "$1" --test sine > /dev/null 2>&1) &
         pid=$!
-        sleep 0.${2}s
-        kill -13 $pid
+        sleep "0.${2}s"
+        kill -13 "$pid"
     }
 
     waitonline() {
@@ -1262,7 +1289,9 @@ zshrc_load_library() {
     dockerclean() {
         echo "Cleaning Docker images and containers ..."
         sudo docker system prune --all
+        # shellcheck disable=SC2046 # Each output line is intentionally a separate argument.
         sudo docker rm $(sudo docker ps -a -q)
+        # shellcheck disable=SC2046 # Each output line is intentionally a separate argument.
         sudo docker rmi $(docker images -q)
 
         docker ps -a --format '{{ if eq (truncate .Names 19) "GITEA-ACTIONS-TASK-" }}{{ .ID }}{{ end }}' | xargs docker rm -f
@@ -1326,11 +1355,10 @@ zshrc_load_library() {
     }
 
     forever() {
-        cmd_base="$1"
-        cmd_args=$@
+        local -a cmd_args=("$@")
 
         while true; do
-            $cmd_args
+            "${cmd_args[@]}"
             exit_code=$?
             if [ "$exit_code" != 0 ]; then
                 echo "$1 has crashed, restarting ..."
@@ -1349,12 +1377,12 @@ zshrc_load_library() {
             *) echo good ;;
         esac
         shift
-        cmd_with_args=$@
+        local -a cmd_with_args=("$@")
 
         while true; do
             clear
-            $cmd_with_args
-            sleep $delay
+            "${cmd_with_args[@]}"
+            sleep "$delay"
         done
     }
 
@@ -1419,7 +1447,7 @@ zshrc_load_library() {
             if [[ "${hex:0:2}" != "0x" ]]; then
                 B="$(h2d "${B}")"
             fi
-            [ $B -lt 1024 ] && echo ${B} B && break
+            [ "$B" -lt 1024 ] && echo "${B}" B && break
             KB=$(((B+512)/1024))
             [ $KB -lt 1024 ] && echo ${KB} KiB && break
             MB=$(((KB+512)/1024))
@@ -1436,7 +1464,7 @@ zshrc_load_library() {
 
     dehumanize() {
         for v in "${@:-$(</dev/stdin)}"; do
-            echo $v | awk \
+            echo "$v" | awk \
             'BEGIN{IGNORECASE = 1}
                 function printpower(n,b,p) {printf "%u\n", n*b^p; next}
                 /[0-9]$/{print $1;next};
@@ -1466,7 +1494,7 @@ zshrc_load_library() {
 
     # Go to the root of the current git repository.
     groot() {
-        cd "$(git rev-parse --show-toplevel)"
+        cd "$(git rev-parse --show-toplevel)" || return
     }
 
     power-sleep() {
@@ -1475,7 +1503,8 @@ zshrc_load_library() {
 
     power-hibernate() {
         # TODO: This wont work with a swap *file*.
-        local device="$(lsblk -b | grep -i 'swap' | awk '{ printf $4 " " $2 "\n" }' | sort -n -r | awk '{ printf $2 "\n" }' | head -n 1)"
+        local device
+        device="$(lsblk -b | grep -i 'swap' | awk '{ printf $4 " " $2 "\n" }' | sort -n -r | awk '{ printf $2 "\n" }' | head -n 1)"
         if [ -n "$device" ]; then
             sudo sh -c "echo $device > /sys/power/resume"
             sudo sh -c 'echo "disk" > /sys/power/state'
@@ -1485,7 +1514,7 @@ zshrc_load_library() {
     }
 
     image-boost() {
-        mogrify -auto-gamma -auto-level -normalize $@
+        mogrify -auto-gamma -auto-level -normalize "$@"
     }
 
     image-optimize() {
@@ -1500,23 +1529,23 @@ zshrc_load_library() {
 
     image-shrink() {
         # Golden ratio
-        mogrify -resize 61.8% $@
+        mogrify -resize 61.8% "$@"
     }
 
     image-enhance() {
-        image-shrink $@
-        image-boost $@
-        image-optimize $@
+        image-shrink "$@"
+        image-boost "$@"
+        image-optimize "$@"
     }
 
     image-scale() {
         scale=$1
         shift
-        mogrify -scale $scale $@
+        mogrify -scale "$scale" "$@"
     }
 
     pdf-optimize() {
-        gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.7 -dPDFSETTINGS=/ebook -dNOPAUSE -dBATCH -dQUIET -sOutputFile=$1 $1
+        gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.7 -dPDFSETTINGS=/ebook -dNOPAUSE -dBATCH -dQUIET -sOutputFile="$1" "$1"
     }
 
     audio-normalize() {
@@ -1558,8 +1587,8 @@ zshrc_load_library() {
     }
 
     audio-enhance() {
-        audio-normalize $@
-        audio-optimize $@
+        audio-normalize "$@"
+        audio-optimize "$@"
     }
 
     audio-remote-play() {
@@ -1570,8 +1599,7 @@ zshrc_load_library() {
         for file in "$@"; do
             duration=$(ffprobe -v error -show_entries format=duration "$file"  | awk -F'[= ]+' '/duration/{print $2}')
 
-            fade_in_start=0
-            fade_out_start="$(( duration - 1.0 ))"
+            fade_out_start="$(awk -v duration="$duration" 'BEGIN { print duration - 1.0 }')"
 
             ffmpeg -i "$file" -af "afade=st=0:d=1:t=in,afade=st=${fade_out_start}:d=1:t=out" "faded_$file"
             mv "faded_$file" "$file"
@@ -1640,7 +1668,8 @@ zshrc_load_library() {
     }
 
     web_repo() {
-        local repo_url="$(git config --get remote.origin.url)"
+        local repo_url
+        repo_url="$(git config --get remote.origin.url)"
 
         if [[ -z "$repo_url" ]]; then
             echo "Not a git repository or no remote.origin.url found"
@@ -1653,7 +1682,7 @@ zshrc_load_library() {
         fi
 
         # Used for both SSH and HTTPS URLs
-        repo_url=$(echo "$repo_url" | sed -e 's|\.git$||')
+        repo_url="${repo_url%.git}"
 
         echo "Navigating to: $repo_url ..."
         case "$OSTYPE" in
@@ -1772,14 +1801,16 @@ MDVIEW_HEADER
         }
 
         # Capture the initial state
-        local pre_state_file="$(mktemp)"
+        local pre_state_file
+        pre_state_file="$(mktemp)"
         zshrc_capture_state "$pre_state_file"
 
         # Source the configuration file
         source "$config_file"
 
         # Capture the state after sourcing
-        local post_state_file="$(mktemp)"
+        local post_state_file
+        post_state_file="$(mktemp)"
         zshrc_capture_state "$post_state_file"
 
         # Compare the environment variables and functions before and after sourcing
@@ -1800,7 +1831,8 @@ MDVIEW_HEADER
     }
 
     wait_release() {
-        local latest_release_tag="$(gh release list --json tagName --jq '.[0].tagName')"
+        local latest_release_tag
+        latest_release_tag="$(gh release list --json tagName --jq '.[0].tagName')"
 
         echo "Current latest release: $latest_release_tag"
 
@@ -1808,7 +1840,8 @@ MDVIEW_HEADER
             sleep 10
 
             # Fetch the latest release tag again
-            local new_release_tag="$(gh release list --json tagName --jq '.[0].tagName')"
+            local new_release_tag
+            new_release_tag="$(gh release list --json tagName --jq '.[0].tagName')"
 
             if [ "$new_release_tag" != "$latest_release_tag" ]; then
                 echo "" # Insert a newline before the next print
@@ -1829,7 +1862,7 @@ MDVIEW_HEADER
         fi
 
         if [ -x "$(command -v xclip)" ]; then
-            echo "\nxclip:"
+            printf '\nxclip:\n'
             echo "Primary: \"$(xclip -out -selection primary)\""
             echo "Secondary: \"$(xclip -out -selection secondary)\""
             echo "Clipboard: \"$(xclip -out -selection clipboard)\""
@@ -1838,14 +1871,15 @@ MDVIEW_HEADER
     }
 
     tstamp() {
+        local -a cmd
         if date --version 2>&1 | grep -q 'GNU coreutils'; then
-            cmd='date -u --iso-8601=ns'
+            cmd=(date -u --iso-8601=ns)
         else
             # *BSD
-            cmd='date -u +"%Y-%m-%dT%H:%M:%S%:z"'
+            cmd=(date -u +"%Y-%m-%dT%H:%M:%S%:z")
         fi
         while IFS= read -r line; do
-            printf "[\033[0;34m%s\033[0m] %s\n" "$($cmd)" "$line";
+            printf "[\033[0;34m%s\033[0m] %s\n" "$("${cmd[@]}")" "$line"
         done
     }
 
@@ -1868,7 +1902,7 @@ MDVIEW_HEADER
 
         # Reset to default
         echo -e "\033[0mDefault Text"
-        echo "Example: \\\\033[1;34mBold Blue Text\\\\033[0m (Reset)"
+        printf '%s\n' 'Example: \\033[1;34mBold Blue Text\\033[0m (Reset)'
         echo "To type an ANSI color code in Vim, use \`Ctrl+v Esc\`, then enter the digits"
         # :help i_CTRL-V_digit
     }
@@ -1880,8 +1914,10 @@ MDVIEW_HEADER
 
     ssh-copy-id-mikrotik() {
         local userAtHost="$1"
-        local user=$(echo "$userAtHost" | cut -d "@" -f 1)
-        local key_filename="key_$(random_string 5).txt"
+        local user
+        user=$(echo "$userAtHost" | cut -d "@" -f 1)
+        local key_filename
+        key_filename="key_$(random_string 5).txt"
 
         ssh "$userAtHost" "/file add name=${key_filename} contents=\"$(cat ~/.ssh/id_rsa.pub)\"; /user ssh-keys import user=${user} public-key-file=${key_filename}; /file remove ${key_filename};"
     }
@@ -1889,7 +1925,8 @@ MDVIEW_HEADER
     mtik-exec() {
         local mtik_host="${1:-rb3011}"
         local script_path="${2}"
-        local script_name="$(basename "$script_path")"
+        local script_name
+        script_name="$(basename "$script_path")"
 
         # Create a temporary file to store our scripts.
         ssh "$mtik_host" "/file/add type=directory name=scripts" > /dev/null
@@ -1906,8 +1943,10 @@ MDVIEW_HEADER
     }
 
     screen-rescale() {
-        local factor="$(zcalc -f -e "1 / ${1:-1}")"
-        local monitor="$(xrandr --listmonitors | awk '{ print $4}' | tail -n 1)"
+        local factor
+        factor="$(zcalc -f -e "1 / ${1:-1}")"
+        local monitor
+        monitor="$(xrandr --listmonitors | awk '{ print $4}' | tail -n 1)"
         xrandr --output "${monitor}" --scale "${factor}x${factor}"
     }
 
@@ -2057,6 +2096,7 @@ MDVIEW_HEADER
     }
 
     # Replacement for zplug calc plugin
+    unalias cc 2>/dev/null
     cc() {
         python3 -c "from math import *; print($*);"
     }
@@ -2069,29 +2109,35 @@ zshrc_set_aliases() {
     alias alert='notify-send --urgency=low -i "$([ $? = 0 ] && echo terminal || echo error)" "$(history|tail -n1|sed -e '\''s/^\s*[0-9]\+\s*//;s/[;&|]\s*alert$//'\'')"'
 
     # Enable color support of ls and also add handy aliases.
-    export CLICOLOR=1 # For macOS VM's ... Dumb it's not enabled by default.
-    if [ -x /usr/bin/dircolors ]; then
-        test -r ~/.dircolors && eval "$(dircolors -b ~/.dircolors)" || eval "$(dircolors -b)"
+    # Detect the ls actually on PATH: GNU (Linux, Nix coreutils) or BSD (macOS /bin/ls).
+    export CLICOLOR=1 # BSD ls colors via CLICOLOR + LSCOLORS.
+    if command ls --version 2>/dev/null | grep -q 'GNU coreutils'; then
+        if test -r ~/.dircolors; then
+            eval "$(dircolors -b ~/.dircolors)"
+        elif [ "$(uname)" = "Darwin" ]; then
+            # GNU equivalent of LSCOLORS=ExGxBxDxCxEgEdxbxgxcxd, so colors match BSD ls.
+            export LS_COLORS='di=1;34:ln=1;36:so=1;31:pi=1;33:ex=1;32:bd=1;34;46:cd=1;34;43:su=41:sg=46:tw=42:ow=43'
+        else
+            eval "$(dircolors -b)"
+        fi
         alias ls='ls --color=auto'
         alias sl="sudo ls --color=auto"
+        alias l='ls -l --all --human-readable --time-style=long-iso --group-directories-first --color=auto'
         #alias dir='dir --color=auto'
         #alias vdir='vdir --color=auto'
-
-        alias grep='grep --color=auto'
-        alias fgrep='fgrep --color=auto'
-        alias egrep='egrep --color=auto'
 
         alias pacman='pacman --color=auto'
         alias yay='yay --color=auto'
     else
-        alias sl="sudo ls"
+        alias sl="sudo ls -G"
+        alias l="ls -l -a -h -G -D '%Y-%m-%d %H:%M'"
     fi
+    alias grep='grep --color=auto'
+    alias fgrep='fgrep --color=auto'
+    alias egrep='egrep --color=auto'
 
     alias e="$EDITOR"
     alias se="sudoedit"
-
-    # some more ls aliases
-    alias l='ls -l --all --human-readable --time-style=long-iso --group-directories-first --color=auto'
 
     # Fix tmux 256 colors:
     #if type tmux-next > /dev/null 2>&1; then
@@ -2183,8 +2229,8 @@ zshrc_set_aliases() {
     alias Gd='git diff'
     alias Gds='git diff --staged'
 
-    alias Gp='git pull && git push'
-    alias Gpl='git pull'
+    alias Gp='git pull && git fetch origin --tags --force && git push'
+    alias Gpl='git pull && git fetch origin --tags --force'
     alias Gpu='git push'
 
     alias Gs='git status'
@@ -2229,18 +2275,22 @@ zshrc_set_aliases() {
 zshrc_set_default_programs() {
     # For heavyweight purposes.
     if type nvim > /dev/null 2>&1; then
-        export VISUAL="$(which nvim)"
+        export VISUAL
+        VISUAL="$(command -v nvim)"
         if [[ -d "${HOME}/.SpaceVim" ]]; then
             alias vim="nvim"
         fi
     elif type vim > /dev/null 2>&1; then
-        export VISUAL="$(which vim)"
+        export VISUAL
+        VISUAL="$(command -v vim)"
         alias nvim="vim"
     elif type vi > /dev/null 2>&1; then
-        export VISUAL="$(which vi)"
+        export VISUAL
+        VISUAL="$(command -v vi)"
         alias nvim="vi"
     elif type nano > /dev/null 2>&1; then
-        export VISUAL="$(which nano)"
+        export VISUAL
+        VISUAL="$(command -v nano)"
     fi
 
     # For lightweight purposes.
@@ -2250,26 +2300,34 @@ zshrc_set_default_programs() {
     export MANPAGER="less"
 
     if type brave > /dev/null 2>&1; then
-        export BROWSER="$(which brave)"
+        export BROWSER
+        BROWSER="$(command -v brave)"
     elif type brave-browser > /dev/null 2>&1; then
-        export BROWSER="$(which brave-browser)"
+        export BROWSER
+        BROWSER="$(command -v brave-browser)"
     elif type firefox > /dev/null 2>&1; then
-        export BROWSER="$(which firefox)"
+        export BROWSER
+        BROWSER="$(command -v firefox)"
     elif type chromium > /dev/null 2>&1; then
-        export BROWSER="$(which chromium)"
+        export BROWSER
+        BROWSER="$(command -v chromium)"
     elif type google-chrome-stable > /dev/null 2>&1; then
-        export BROWSER="$(which google-chrome-stable)"
+        export BROWSER
+        BROWSER="$(command -v google-chrome-stable)"
     fi
 
     if type st > /dev/null 2>&1; then
-        export TERMINAL="$(which st)"
+        export TERMINAL
+        TERMINAL="$(command -v st)"
     elif type urxvt-256color > /dev/null 2>&1; then
-        export TERMINAL="$(which urxvt-256color)"
+        export TERMINAL
+        TERMINAL="$(command -v urxvt-256color)"
     elif type konsole > /dev/null 2>&1; then
-        export TERMINAL="$(which konsole)"
+        export TERMINAL
+        TERMINAL="$(command -v konsole)"
     fi
 
-    export P4IGNORE="~/Perforce/mocull/Engineering/Software/Linux/Code/.p4ignore"
+    export P4IGNORE="$HOME/Perforce/mocull/Engineering/Software/Linux/Code/.p4ignore"
 
     if type fastfetch > /dev/null 2>&1; then
         alias neofetch="fastfetch"
@@ -2307,7 +2365,8 @@ zshrc_set_environment_variables() {
 
     if [[ "$(uname)" =~ .*BSD.* ]] || [[ "$(uname)" == "Darwin" ]]; then
         CPU_CORES="$(sysctl -n hw.ncpu)"
-        local threads_per_core="$(sysctl -n hw.smt_threads 2>/dev/null || echo 1)"
+        local threads_per_core
+        threads_per_core="$(sysctl -n hw.smt_threads 2>/dev/null || echo 1)"
         CPU_THREADS=$((threads_per_core * CPU_CORES))
     fi
 
@@ -2343,7 +2402,8 @@ zshrc_set_environment_variables() {
     # Get the physical form factor of the machine.
     if [[ "$(uname)" != "Darwin" ]]; then
         if [[ -f "/sys/class/dmi/id/chassis_type" ]] ; then
-            local chassis_type="$(cat /sys/class/dmi/id/chassis_type)"
+            local chassis_type
+            chassis_type="$(cat /sys/class/dmi/id/chassis_type)"
             local chassis_name=""
         fi
 
@@ -2417,12 +2477,18 @@ zshrc_entegrata_shrc() {
 }
 
 zshrc_update_or_append() {
-    file="$1"
-    content="$(cat "$2")"
+    local file="$1"
+    local template="$2"
+    local content
+    if [[ ! -d "${file:h}" || -L "$file" || ! -f "$template" || ! -r "$template" ]]; then
+        print -u2 -- "Skipping template update: invalid destination or template: $file"
+        return 1
+    fi
+    content="$(cat "$template")" || return
 
-    static_marker="# MOCULL STATIC"
-    start_marker="##### MOCULL AUTOGENERATED ### DO NOT EDIT #####"
-    end_marker="##### END MOCULL AUTOGENERATED ### DO NOT EDIT #####"
+    local static_marker="# MOCULL STATIC"
+    local start_marker="##### MOCULL AUTOGENERATED ### DO NOT EDIT #####"
+    local end_marker="##### END MOCULL AUTOGENERATED ### DO NOT EDIT #####"
 
     if [ -s "$file" ]; then
         # If the file does not contain the static marker, then we can
@@ -2431,10 +2497,10 @@ zshrc_update_or_append() {
             if ! grep -q "$start_marker" "$file"; then
                 # Append a newline before the start marker we are about to
                 # insert
-                echo "" >> "$file"
+                echo "" >> "$file" || return
             else
                 # Remove existing section, if present
-                sed -i "/^${start_marker}$/,/^${end_marker}$/d" "$file"
+                sed -i "/^${start_marker}$/,/^${end_marker}$/d" "$file" || return
             fi
         else
             # Exit early so we don't append the content
@@ -2443,13 +2509,22 @@ zshrc_update_or_append() {
     fi
 
     # Add content
-    (echo "$start_marker"; echo "$content"; echo "$end_marker")>> "$file"
+    # Enable creation only inside this subshell; preserve the caller's noclobber.
+    (
+        setopt clobber
+        { echo "$start_marker"; echo "$content"; echo "$end_marker"; } >> "$file"
+    )
 }
 
 zshrc_sync_template() {
     local file="$1"
     local template="$2"
     local static_marker="# MOCULL STATIC"
+
+    if [[ ! -d "${file:h}" || -L "$file" || ! -f "$template" || ! -r "$template" ]]; then
+        print -u2 -- "Skipping template sync: invalid destination or template: $file"
+        return 1
+    fi
 
     # A static file is explicitly owned by the repository, not this helper.
     if [ -s "$file" ] && grep -Fq "$static_marker" "$file"; then
@@ -2464,7 +2539,15 @@ zshrc_sync_template() {
 }
 
 zshrc_setup_repo() {
-    local repo_dir="${PWD}"
+    local repo_dir
+    repo_dir="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+    [[ -d "$repo_dir" && "$repo_dir" == "$PWD" ]] || return 1
+    local hooks_dir
+    hooks_dir="$(git rev-parse --git-path hooks)" || return
+    local FILE_CARGO_TOML_CLIPPY_LINTS FILE_GITATTRIBUTES FILE_GITIGNORE
+    local FILE_PRE_COMMIT_CONFIG_PYTHON FILE_PRE_COMMIT_CONFIG_RUST
+    local FILE_PRE_COMMIT_CONFIG_HELM FILE_PRE_COMMIT_CONFIG_GENERAL
+    local FILE_PYPROJECT FILE_FLAKE8 FILE_YAMLLINT FILE_EDITORCONFIG FILE_ACTIONLINT FILE_BANDIT
 
     local templates="${DOTFILES_PATH}/templates"
     FILE_CARGO_TOML_CLIPPY_LINTS="${templates}/Cargo.clippy.toml"
@@ -2482,61 +2565,68 @@ zshrc_setup_repo() {
     FILE_BANDIT="${templates}/bandit"
 
     # Update .gitignore
-    zshrc_update_or_append "$repo_dir/.gitignore" "$FILE_GITIGNORE"
+    zshrc_update_or_append "$repo_dir/.gitignore" "$FILE_GITIGNORE" || return
 
     # Update .gitattributes
-    zshrc_update_or_append "$repo_dir/.gitattributes" "$FILE_GITATTRIBUTES"
+    zshrc_update_or_append "$repo_dir/.gitattributes" "$FILE_GITATTRIBUTES" || return
 
     # Update .yamllint.yml since all projects can use YAML
-    zshrc_update_or_append "$repo_dir/.yamllint.yml" "$FILE_YAMLLINT"
+    zshrc_update_or_append "$repo_dir/.yamllint.yml" "$FILE_YAMLLINT" || return
 
     # Every repo gets this.
-    zshrc_update_or_append "$repo_dir/.editorconfig" "$FILE_EDITORCONFIG"
+    zshrc_update_or_append "$repo_dir/.editorconfig" "$FILE_EDITORCONFIG" || return
 
     # Update .pre-commit-config.yaml based on project type
     if [ -s "$repo_dir/Cargo.toml" ]; then
-        zshrc_sync_template "$repo_dir/.pre-commit-config.yaml" "$FILE_PRE_COMMIT_CONFIG_RUST"
+        zshrc_sync_template "$repo_dir/.pre-commit-config.yaml" "$FILE_PRE_COMMIT_CONFIG_RUST" || return
     elif [ -s "$repo_dir/requirements.txt" ] || [ -n "$(find . -name '*.py' -print -quit)" ]; then
-        zshrc_sync_template "$repo_dir/.pre-commit-config.yaml" "$FILE_PRE_COMMIT_CONFIG_PYTHON"
-        zshrc_update_or_append "$repo_dir/pyproject.toml" "$FILE_PYPROJECT"
-        zshrc_update_or_append "$repo_dir/.flake8" "$FILE_FLAKE8"
-        zshrc_update_or_append "$repo_dir/.bandit" "$FILE_BANDIT"
+        zshrc_sync_template "$repo_dir/.pre-commit-config.yaml" "$FILE_PRE_COMMIT_CONFIG_PYTHON" || return
+        zshrc_update_or_append "$repo_dir/pyproject.toml" "$FILE_PYPROJECT" || return
+        zshrc_update_or_append "$repo_dir/.flake8" "$FILE_FLAKE8" || return
+        zshrc_update_or_append "$repo_dir/.bandit" "$FILE_BANDIT" || return
     elif [ -n "$(find "$repo_dir" -iname "chart*.y*ml")" ]; then
-        zshrc_sync_template "$repo_dir/.pre-commit-config.yaml" "$FILE_PRE_COMMIT_CONFIG_HELM"
+        zshrc_sync_template "$repo_dir/.pre-commit-config.yaml" "$FILE_PRE_COMMIT_CONFIG_HELM" || return
     else
-        zshrc_sync_template "$repo_dir/.pre-commit-config.yaml" "$FILE_PRE_COMMIT_CONFIG_GENERAL"
+        zshrc_sync_template "$repo_dir/.pre-commit-config.yaml" "$FILE_PRE_COMMIT_CONFIG_GENERAL" || return
     fi
 
     # If the repo has a .github directory, then update the actionlint.yml
     if [ -d "$repo_dir/.github/" ]; then
-        zshrc_update_or_append "$repo_dir/.github/actionlint.yml" "$FILE_ACTIONLINT"
+        zshrc_update_or_append "$repo_dir/.github/actionlint.yml" "$FILE_ACTIONLINT" || return
     fi
 
     # Install pre-commit hooks if .pre-commit-config.yaml exists and the hooks do not.
-    if [ -s "$repo_dir/.pre-commit-config.yaml" ] && [ ! -s "${repo_dir}/.git/hooks/pre-commit" ]; then
-        pre-commit install
+    if [ -s "$repo_dir/.pre-commit-config.yaml" ] && [ ! -s "${hooks_dir}/pre-commit" ]; then
+        (( $+commands[pre-commit] )) || { print -u2 -- "Repository setup requires pre-commit"; return 1; }
+        pre-commit install || return
     fi
 
     # If we have Cargo.toml, then add clippy lints
     if [ -s "$repo_dir/Cargo.toml" ]; then
-        zshrc_update_or_append "$repo_dir/Cargo.toml" "$FILE_CARGO_TOML_CLIPPY_LINTS"
+        zshrc_update_or_append "$repo_dir/Cargo.toml" "$FILE_CARGO_TOML_CLIPPY_LINTS" || return
     fi
 
-    # Install git LFS if not already installed and pull objects
-    if [ -s "$repo_dir/.gitattributes" ] && \
-        ! grep -q "git-lfs" "$repo_dir/.git/hooks/pre-push"; then
-
-        git lfs install --local
-        git lfs pull
+    # Install local LFS support only for repositories that declare LFS filters.
+    # Fetching objects is an explicit operation, not a directory-change side effect.
+    if [[ -s "$repo_dir/.gitattributes" ]] && \
+        grep -Eq 'filter[[:space:]]*=[[:space:]]*lfs' "$repo_dir/.gitattributes"; then
+        if [[ ! -f "$hooks_dir/pre-push" ]] || ! grep -q "git-lfs" "$hooks_dir/pre-push"; then
+            git lfs install --local || return
+        fi
     fi
+    return 0
 }
 
 zshrc_check_directory() {
     if [ -d "${PWD}/.git" ]; then
         # Is the root of a git repo.
         if git remote -v | grep -qE "(Maxattax97|maxocull\\.com|alanocull\\.com)"; then
-            zshrc_setup_repo
-            echo "Personal repository detected and updated"
+            if zshrc_setup_repo; then
+                echo "Personal repository detected and updated"
+            else
+                print -u2 -- "Personal repository setup incomplete"
+                return 1
+            fi
         fi
     fi
 }
@@ -2589,6 +2679,9 @@ zshrc_init() {
     # Load this after plugins so that we can get completions too.
     if [[ "${ZSHRC_LOAD_COMPLETIONS:-1}" == "1" ]]; then
         zshrc_setup_completion
+    fi
+    if (( $+commands[wtp] )); then
+        eval "$(command wtp shell-init zsh)"
     fi
 
     if ( $zshrc_dropping_mode ); then

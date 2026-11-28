@@ -1,7 +1,7 @@
 #! /usr/bin/env bash
 # This script requires root privileges
 
-if [[ "$(hostname)" -eq "Inspiron-5577" ]]; then
+if [[ "$(hostname)" == "Inspiron-5577" ]]; then
     echo "Enabling powersaving features for BATS Laptop"
 
     # Enable power saving on the sound audio codec. Also stops audible clicking

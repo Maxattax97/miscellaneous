@@ -114,7 +114,7 @@ set_os_vars() {
             ;;
     esac
 
-    printf "$OS_ICON $OS_NAME\n"
+    printf '%s %s\n' "$OS_ICON" "$OS_NAME"
     export OS_ICON
     export OS_NAME
 }

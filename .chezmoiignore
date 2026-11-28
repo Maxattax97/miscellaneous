@@ -18,3 +18,7 @@ pyproject.toml
 .config/shell_gpt/roles/veronica.json
 .weechat/sec.conf
 {{- end }}
+
+{{- if ne .chezmoi.os "darwin" }}
+.config/ghostty/macos
+{{- end }}

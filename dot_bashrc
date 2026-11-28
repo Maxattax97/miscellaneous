@@ -38,6 +38,7 @@ add-path() {
 }
 
 add-path "$HOME/bin/"
+add-path "$HOME/.local/bin"
 add-path "/sbin/"
 add-path "/usr/sbin/"
 
@@ -472,3 +473,7 @@ unset __conda_setup
 #if [[ -s "$HOME/batsrc/.batsdevrc" ]]; then
 #source "$HOME/batsrc/.batsdevrc"
 #fi
+
+if [[ $- == *i* ]] && command -v wtp > /dev/null 2>&1; then
+    eval "$(command wtp shell-init bash)"
+fi

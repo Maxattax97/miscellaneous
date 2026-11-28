@@ -2,13 +2,13 @@
 # Preserve machine-local Codex state while enforcing repository-managed defaults.
 exec awk '
     function root_defaults() {
-        if (!model) print "model = \"gpt-5.6-sol\""
+        if (!model) print "model = \"gpt-6.1-terra\""
         if (!effort) print "model_reasoning_effort = \"medium\""
         if (!approvals) print "approvals_reviewer = \"auto_review\""
     }
     function agent_defaults() {
-        if (!submodel) print "default_subagent_model = \"gpt-5.6-luna\""
-        if (!subeffort) print "default_subagent_reasoning_effort = \"high\""
+        if (!submodel) print "default_subagent_model = \"gpt-6-luna\""
+        if (!subeffort) print "default_subagent_reasoning_effort = \"medium\""
     }
     function tui_defaults() {
         if (!statusline) print "status_line = [\"model-with-reasoning\", \"context-remaining\", \"current-dir\", \"five-hour-limit\", \"weekly-limit\", \"used-tokens\"]"
@@ -25,6 +25,7 @@ exec awk '
         }
         if (section == "agents") agent_defaults()
         if (section == "tui") tui_defaults()
+        if ($0 ~ /^\[mcp_servers\.freecad\][[:space:]]*$/) freecad = 1
         if ($0 ~ /^\[agents\][[:space:]]*$/) section = "agents"
         else if ($0 ~ /^\[tui\][[:space:]]*$/) section = "tui"
         else section = "other"
@@ -34,7 +35,7 @@ exec awk '
         next
     }
     section == "" && /^[[:space:]]*model[[:space:]]*=/ {
-        print "model = \"gpt-5.6-sol\""
+        print "model = \"gpt-6.1-terra\""
         model = 1
         next
     }
@@ -49,12 +50,12 @@ exec awk '
         next
     }
     section == "agents" && /^[[:space:]]*default_subagent_model[[:space:]]*=/ {
-        print "default_subagent_model = \"gpt-5.6-luna\""
+        print "default_subagent_model = \"gpt-6-luna\""
         submodel = 1
         next
     }
     section == "agents" && /^[[:space:]]*default_subagent_reasoning_effort[[:space:]]*=/ {
-        print "default_subagent_reasoning_effort = \"high\""
+        print "default_subagent_reasoning_effort = \"medium\""
         subeffort = 1
         next
     }
@@ -78,6 +79,12 @@ exec awk '
             print ""
             print "[agents]"
             agent_defaults()
+        }
+        if (!freecad) {
+            print ""
+            print "[mcp_servers.freecad]"
+            print "command = \"uvx\""
+            print "args = [\"freecad-mcp\"]"
         }
         if (!tui) {
             print ""

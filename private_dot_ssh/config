@@ -11,6 +11,7 @@ Include ~/.ssh/aura_ssh_config
 
 Host *
 	AddKeysToAgent yes
+	IdentityFile ~/.ssh/id_ed25519
 	IdentityFile ~/.ssh/id_rsa
 
 Host entourage maxocull.com
@@ -38,7 +39,7 @@ Host citadel
 	ForwardX11Trusted yes
 
 Host bastion
-	HostName 192.168.1.26
+	HostName 192.168.1.126
 	#ProxyJump maxocull.com
 	User bastion
 	ForwardX11 yes

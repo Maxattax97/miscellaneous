@@ -76,22 +76,21 @@ hdd_mount_rw() {
 }
 
 hdd_assert_ro() {
-    mountpoint /mnt/Seagate2TB
-    if [ "$?" -eq "0" ]; then
+    if mountpoint /mnt/Seagate2TB; then
         status=$(mount | grep Seagate2TB | grep rw)
 
         if [ "$status" = "" ]; then
             return 0
         else
-            echo $status
-            read -p "Remount RO? (Y/N) " choice
+            echo "$status"
+            read -r -p "Remount RO? (Y/N) " choice
             case "$choice" in
                 y | Y)
                     hdd_mount_ro
                     if hdd_assert_ro; then return 0; else return 1; fi
                     ;;
-                n | n)
-                    read -p "You're about to break your file system. Are you sure? Type YES to confirm: " wellfuck
+                n | N)
+                    read -r -p "You're about to break your file system. Are you sure? Type YES to confirm: " wellfuck
                     case "$wellfuck" in
                         YES)
                             echo "Good luck!"
