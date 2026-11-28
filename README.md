@@ -45,6 +45,10 @@ move to newer nixpkgs, run `nix flake update` in `nix/` and commit the lock.
 
 Open a fresh shell and let the zsh plugins automatically install. You may have to restart your shell, sometimes it breaks.
 
+### Git worktrees
+
+The common utilities installer installs [wtp](https://github.com/satococoa/wtp) if it is missing. To install it separately, run `bash scripts/install-wtp.sh`. Open a new shell to enable navigation and completion. From a repository, use `wtp add -b feature/name`, `wtp list`, `wtp cd feature/name`, and `wtp cd @` to return to the main worktree. Existing worktrees remain available in `wtp list`; see the upstream documentation for removal and project-specific setup hooks.
+
 ```bash
 zsh
 ```

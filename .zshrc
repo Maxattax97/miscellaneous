@@ -2279,9 +2279,6 @@ zshrc_set_default_programs() {
     export PAGER="less"
     export MANPAGER="less"
 
-    # occam's wt_new names worktree branches <prefix>/<ticket>.
-    export WT_BRANCH_PREFIX=maxocull
-
     if type brave > /dev/null 2>&1; then
         export BROWSER
         BROWSER="$(command -v brave)"
@@ -2659,6 +2656,9 @@ zshrc_init() {
 
     # Load this after plugins so that we can get completions too.
     zshrc_setup_completion
+    if (( $+commands[wtp] )); then
+        eval "$(command wtp shell-init zsh)"
+    fi
 
     if ( $zshrc_dropping_mode ); then
         zshrc_dropping_mode=false

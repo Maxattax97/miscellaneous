@@ -516,6 +516,9 @@ else
 fi
 case "$response" in
     [yY][eE][sS] | [yY])
+        if ! command -v wtp > /dev/null 2>&1; then
+            bash "${MISC_DIR}/scripts/install-wtp.sh" || echo "Unable to install wtp; continuing"
+        fi
         # TODO: install brew if we detect its a Mac
         # /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
         # TODO: Verify weechat plugins are installed (probably aren't).
@@ -1425,14 +1428,14 @@ case "$response" in
                 wireshark-app
 
             # The flameshot cask is disabled (fails Gatekeeper); nixpkgs builds it for darwin.
-            if [[ -x "$(command -v nix)" ]] && ! nix profile list 2>/dev/null | grep -q 'flameshot'; then
+            if [[ -x "$(command -v nix)" ]] && ! nix profile list 2> /dev/null | grep -q 'flameshot'; then
                 nix profile add nixpkgs#flameshot
             fi
 
             if [[ -x "$HOME/.nix-profile/bin/flameshot" ]]; then
                 flameshot_plist="$HOME/Library/LaunchAgents/org.flameshot.daemon.plist"
                 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
-                cat > "$flameshot_plist" <<EOF
+                cat > "$flameshot_plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -1459,7 +1462,7 @@ case "$response" in
 </dict>
 </plist>
 EOF
-                launchctl bootout "gui/$(id -u)/org.flameshot.daemon" 2>/dev/null || true
+                launchctl bootout "gui/$(id -u)/org.flameshot.daemon" 2> /dev/null || true
                 launchctl bootstrap "gui/$(id -u)" "$flameshot_plist"
             fi
 
@@ -1469,7 +1472,7 @@ EOF
                 mkdir -p "$nix_apps"
                 find "$nix_apps" -maxdepth 1 -name '*.app' -exec rm -rf {} +
                 for app in "$HOME/.nix-profile/Applications/"*.app; do
-                    [[ -e "$app" ]] || continue
+                    [[ -e $app ]] || continue
                     nix shell nixpkgs#mkalias -c mkalias "$(readlink -f "$app")" "$nix_apps/$(basename "$app")"
                 done
             fi
@@ -1661,7 +1664,7 @@ case "$response" in
                     # Not packaged by the distro; fetch the build for this shell version from extensions.gnome.org.
                     download_url="$(curl -fsSL "https://extensions.gnome.org/extension-info/?uuid=${extension}&shell_version=${shell_version}" \
                         | python3 -c 'import json,sys; print(json.load(sys.stdin).get("download_url") or "")' || true)"
-                    if [[ -z "$download_url" ]]; then
+                    if [[ -z $download_url ]]; then
                         echo "WARNING: no ${extension} build for GNOME Shell ${shell_version}; skipping"
                         continue
                     fi
