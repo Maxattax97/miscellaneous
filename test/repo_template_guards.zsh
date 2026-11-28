@@ -22,3 +22,18 @@ zshrc_update_or_append "$test_dir/config" "$test_dir/template"
 [[ -o noclobber ]]
 
 print -r -- 'template guards passed with noclobber enabled'
+
+# Re-sourcing must not treat the fallback nvim alias as an executable.
+eval "$(sed -n '/^zshrc_set_default_programs() {/,/^}/p' "${0:A:h}/../dot_zshrc")"
+mkdir -p "$test_dir/bin"
+ln -s /bin/true "$test_dir/bin/vim"
+original_path=$PATH
+PATH="$test_dir/bin"
+rehash
+zshrc_set_default_programs
+[[ "$VISUAL" == "$test_dir/bin/vim" && "$EDITOR" == "$VISUAL" ]]
+zshrc_set_default_programs
+[[ "$VISUAL" == "$test_dir/bin/vim" && "$EDITOR" == "$VISUAL" ]]
+PATH=$original_path
+rehash
+print -r -- 'editor fallback remains stable without Neovim'

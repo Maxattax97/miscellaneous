@@ -2274,23 +2274,23 @@ zshrc_set_aliases() {
 
 zshrc_set_default_programs() {
     # For heavyweight purposes.
-    if type nvim > /dev/null 2>&1; then
+    if [[ -n "${commands[nvim]:-}" ]]; then
         export VISUAL
-        VISUAL="$(command -v nvim)"
+        VISUAL="${commands[nvim]}"
         if [[ -d "${HOME}/.SpaceVim" ]]; then
             alias vim="nvim"
         fi
-    elif type vim > /dev/null 2>&1; then
+    elif [[ -n "${commands[vim]:-}" ]]; then
         export VISUAL
-        VISUAL="$(command -v vim)"
+        VISUAL="${commands[vim]}"
         alias nvim="vim"
-    elif type vi > /dev/null 2>&1; then
+    elif [[ -n "${commands[vi]:-}" ]]; then
         export VISUAL
-        VISUAL="$(command -v vi)"
+        VISUAL="${commands[vi]}"
         alias nvim="vi"
-    elif type nano > /dev/null 2>&1; then
+    elif [[ -n "${commands[nano]:-}" ]]; then
         export VISUAL
-        VISUAL="$(command -v nano)"
+        VISUAL="${commands[nano]}"
     fi
 
     # For lightweight purposes.
