@@ -42,6 +42,8 @@ jobs:
           MARKDOWN_CONFIG_FILE: .markdownlint.yaml
           FILTER_REGEX_EXCLUDE: >-
             \.sample-secret\.md|\.lcovrc\.gcov\.css|\/dot_codex\/rules\/.*\.rules|\/archiso\/.*\.sh|\/dot_config\/(shell_gpt\/roles\/|awesome\/.*lua)|\/dot_weechat\/.*(pl|py|lua)|\/scripts\/supermicro_ipmi\.sh|notes\/.*\.md|\/test\/source_idempotency\.zsh
+      - name: Install Zsh for shell tests
+        run: sudo apt-get update && sudo apt-get install -y zsh
       - name: Check .zshrc source idempotency
         run: ./test/source_idempotency.zsh
       - name: Check repository template guards
