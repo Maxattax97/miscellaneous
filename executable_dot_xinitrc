@@ -1,5 +1,7 @@
 #!/bin/sh
 
+# The profile is installed by chezmoi into the destination home directory.
+# shellcheck disable=SC1091
 . "${HOME}/.xprofile"
 
 if lspci | grep -iq nvidia; then
