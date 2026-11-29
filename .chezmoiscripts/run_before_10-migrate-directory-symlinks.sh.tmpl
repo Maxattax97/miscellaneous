@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Older installer versions linked managed configuration directories into the
+# checkout. Turn those links into independent directories before chezmoi can
+# replace them, carrying over runtime state and files absent from the source.
+source_dir={{ .chezmoi.sourceDir | quote }}
+home_dir={{ .chezmoi.homeDir | quote }}
+
+while IFS= read -r -d '' source_path; do
+    relative=${source_path#"$source_dir"/}
+    target=$home_dir
+    rest=$relative
+    while [[ $rest == */* ]]; do
+        component=${rest%%/*}
+        rest=${rest#*/}
+        case $component in
+            dot_*) component=.${component#dot_} ;;
+            private_*) component=${component#private_} ;;
+        esac
+        target+="/$component"
+    done
+    case $rest in
+        dot_*) rest=.${rest#dot_} ;;
+        private_*) rest=${rest#private_} ;;
+    esac
+    target+="/$rest"
+
+    if [[ -L $target ]]; then
+        if [[ ! -d $target ]]; then
+            echo "Refusing to migrate non-directory managed symlink: $target" >&2
+            exit 1
+        fi
+        parent=${target%/*}
+        link_target=$(readlink -- "$target")
+        tmp=$(mktemp -d "$parent/.chezmoi-migration.XXXXXXXX")
+        if ! cp -a "$target/." "$tmp/"; then
+            rm -rf -- "$tmp"
+            echo "Could not preserve contents of $target" >&2
+            exit 1
+        fi
+        rm -- "$target"
+        if ! mv -- "$tmp" "$target"; then
+            # Keep the copied data in $tmp and restore the original link.
+            ln -s "$link_target" "$target" 2> /dev/null || true
+            echo "Could not finish migration of $target" >&2
+            exit 1
+        fi
+        echo "Preserved existing directory contents at $target"
+    fi
+done < <(
+    while IFS= read -r -d '' managed_root; do
+        find "$managed_root" -type d -print0
+    done < <(find "$source_dir" -mindepth 1 -maxdepth 1 -type d \
+        \( -name 'dot_*' -o -name 'private_dot_*' \) -print0)
+)

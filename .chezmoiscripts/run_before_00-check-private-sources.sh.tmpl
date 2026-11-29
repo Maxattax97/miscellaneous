@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+source_dir={{ .chezmoi.sourceDir | quote }}
+if [[ ${DOTFILES_CONTAINER:-0} == 1 ]]; then
+    exit 0
+fi
+
+python3 - "$source_dir" <<'PY'
+from pathlib import Path
+import sys
+
+source = Path(sys.argv[1])
+private_files = (
+    "private_dot_aws/config",
+    "dot_weechat/sec.conf",
+    "dot_config/shell_gpt/roles/jules.json",
+    "dot_config/shell_gpt/roles/veronica.json",
+)
+encrypted_header = b"\0GITCRYPT"
+still_encrypted = [
+    name for name in private_files
+    if (source / name).open("rb").read(len(encrypted_header)) == encrypted_header
+]
+if still_encrypted:
+    print(
+        "Refusing to apply git-crypt ciphertext; run `git-crypt unlock` in "
+        "the source repository first: " + ", ".join(still_encrypted),
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+PY

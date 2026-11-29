@@ -63,7 +63,7 @@
       {
         "hooks": [
           {
-            "command": "if [ -f .agents/hooks/codex_adapter.py ]; then exec python3 .agents/hooks/codex_adapter.py; else exec python3 \"$HOME/.agents/hooks/codex_adapter.py\"; fi",
+            "command": "if [ -f .agents/hooks/codex_adapter.py ]; then exec python3 .agents/hooks/codex_adapter.py; elif [ -f \"$HOME/.agents/hooks/codex_adapter.py\" ]; then exec python3 \"$HOME/.agents/hooks/codex_adapter.py\"; fi",
             "type": "command"
           }
         ]
@@ -73,7 +73,7 @@
       {
         "hooks": [
           {
-            "command": "if [ -f .agents/hooks/codex_adapter.py ]; then exec python3 .agents/hooks/codex_adapter.py; else exec python3 \"$HOME/.agents/hooks/codex_adapter.py\"; fi",
+            "command": "if [ -f .agents/hooks/codex_adapter.py ]; then exec python3 .agents/hooks/codex_adapter.py; elif [ -f \"$HOME/.agents/hooks/codex_adapter.py\" ]; then exec python3 \"$HOME/.agents/hooks/codex_adapter.py\"; fi",
             "type": "command"
           }
         ],
@@ -82,7 +82,7 @@
       {
         "hooks": [
           {
-            "command": "python3 \"${HOME}/.codex/hooks/pre_tool_use_safety.py\"",
+            "command": "if [ -f \"$HOME/.codex/hooks/pre_tool_use_safety.py\" ]; then exec python3 \"$HOME/.codex/hooks/pre_tool_use_safety.py\"; fi",
             "statusMessage": "Checking command safety policy",
             "timeout": 5,
             "type": "command"
@@ -116,7 +116,7 @@
       {
         "hooks": [
           {
-            "command": "if [ -f .agents/hooks/codex_adapter.py ]; then exec python3 .agents/hooks/codex_adapter.py; else exec python3 \"$HOME/.agents/hooks/codex_adapter.py\"; fi",
+            "command": "if [ -f .agents/hooks/codex_adapter.py ]; then exec python3 .agents/hooks/codex_adapter.py; elif [ -f \"$HOME/.agents/hooks/codex_adapter.py\" ]; then exec python3 \"$HOME/.agents/hooks/codex_adapter.py\"; fi",
             "type": "command"
           }
         ]

@@ -18,18 +18,22 @@
 
 ## Installation
 
-The private key for GPG identity
-`9AC8DC8D17BA0401CBD0F4E16077844530A4A68E` must be available in your GPG
-keyring so `chezmoi` can decrypt the private configuration files.
+The GPG private key for identity
+`9AC8DC8D17BA0401CBD0F4E16077844530A4A68E` must be available to unlock this
+repository's git-crypt key. Unlock the clone before applying it so git-crypt
+decrypts the private source files and re-encrypts future edits when committed.
 
-Install directly with `chezmoi`:
+Clone and unlock the repository, then run the installer from the clone:
 
 ```bash
-chezmoi init --apply git@github.com:Maxattax97/miscellaneous.git
+git clone git@github.com:Maxattax97/miscellaneous.git
+cd miscellaneous
+git-crypt unlock
+./install.sh
 ```
 
-Or clone the repository yourself first. The bootstrap script uses that checkout
-as the `chezmoi` source and applies it:
+For an existing clone, run `git-crypt unlock` once before applying. The
+bootstrap script uses that checkout as the `chezmoi` source and applies it:
 
 ```bash
 ./install.sh
@@ -78,6 +82,14 @@ Open neovim to have it automatically install plugins. It will also automatically
 nvim
 ```
 
+## Upgrading an existing installation
+
+Before applying, the migration copies the contents of symlinked managed
+configuration directories into independent directories in your home. This
+preserves local-only files such as WeeChat logs and state; the old link target
+is left intact. The migration runs again safely on later applies. Keep your
+normal backups and review `chezmoi diff` before applying changes.
+
 ## Updating
 
 If you initialized from the remote repo, update with:
@@ -90,7 +102,7 @@ If you are working from a local clone, pull your changes and re-apply them:
 
 ```bash
 git pull
-chezmoi apply
+chezmoi -S "$PWD" apply
 ```
 
 ## Overview
