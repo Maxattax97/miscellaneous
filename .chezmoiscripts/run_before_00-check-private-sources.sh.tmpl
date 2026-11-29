@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Chezmoi renders template assignments before the script is executed.
+# shellcheck disable=SC1083,SC2154
 set -euo pipefail
 
 source_dir={{ .chezmoi.sourceDir | quote }}
