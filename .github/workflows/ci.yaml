@@ -115,7 +115,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: dotfiles
+          images: ${{ secrets.DOCKER_USERNAME }}/dotfiles
           tags: ${{ matrix.tags }}
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4

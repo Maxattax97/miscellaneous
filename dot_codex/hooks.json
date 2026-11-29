@@ -29,7 +29,7 @@
       {
         "hooks": [
           {
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex post-compact",
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex post-compact; fi",
             "timeout": 20,
             "type": "command"
           }
@@ -51,7 +51,7 @@
       {
         "hooks": [
           {
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex observation",
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex observation; fi",
             "timeout": 5,
             "type": "command"
           }
@@ -104,7 +104,7 @@
       {
         "hooks": [
           {
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex file-context",
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex file-context; fi",
             "timeout": 5,
             "type": "command"
           }
@@ -145,7 +145,7 @@
       {
         "hooks": [
           {
-            "command": "gh-axi",
+            "command": "if command -v gh-axi >/dev/null 2>&1; then gh-axi; fi",
             "timeout": 10,
             "type": "command"
           }
@@ -155,7 +155,7 @@
       {
         "hooks": [
           {
-            "command": "chrome-devtools-axi",
+            "command": "if command -v chrome-devtools-axi >/dev/null 2>&1; then chrome-devtools-axi; fi",
             "timeout": 10,
             "type": "command"
           }
@@ -165,7 +165,7 @@
       {
         "hooks": [
           {
-            "command": "lavish-axi",
+            "command": "if command -v lavish-axi >/dev/null 2>&1; then lavish-axi; fi",
             "timeout": 10,
             "type": "command"
           }
@@ -175,7 +175,7 @@
       {
         "hooks": [
           {
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex context",
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex context; fi",
             "timeout": 20,
             "type": "command"
           }
@@ -197,7 +197,7 @@
       {
         "hooks": [
           {
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex summarize",
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex summarize; fi",
             "timeout": 60,
             "type": "command"
           }
@@ -208,7 +208,7 @@
       {
         "hooks": [
           {
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex subagent-context",
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex subagent-context; fi",
             "timeout": 20,
             "type": "command"
           }
@@ -229,7 +229,7 @@
       {
         "hooks": [
           {
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex session-init",
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex session-init; fi",
             "timeout": 20,
             "type": "command"
           }
