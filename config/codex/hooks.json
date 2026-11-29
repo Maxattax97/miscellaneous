@@ -24,6 +24,17 @@
         ]
       }
     ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex post-compact; fi",
+            "timeout": 20,
+            "type": "command"
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "hooks": [
@@ -37,14 +48,14 @@
         "matcher": ".*"
       },
       {
-        "matcher": ".*",
         "hooks": [
           {
-            "type": "command",
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex observation",
-            "timeout": 5
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex observation; fi",
+            "timeout": 5,
+            "type": "command"
           }
-        ]
+        ],
+        "matcher": ".*"
       }
     ],
     "PreToolUse": [
@@ -60,14 +71,14 @@
         "matcher": ".*"
       },
       {
-        "matcher": "^Bash$|^mcp__.+__(read|view|cat)(_file|_files)?$|^Grep$|^Glob$|^memory_search$|^memory$|^mcp__.+__memory_search$",
         "hooks": [
           {
-            "type": "command",
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex file-context",
-            "timeout": 5
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex file-context; fi",
+            "timeout": 5,
+            "type": "command"
           }
-        ]
+        ],
+        "matcher": "^Bash$|^mcp__.+__(read|view|cat)(_file|_files)?$|^Grep$|^Glob$|^memory_search$|^memory$|^mcp__.+__memory_search$"
       }
     ],
     "SessionEnd": [
@@ -93,44 +104,44 @@
         ]
       },
       {
-        "matcher": "",
         "hooks": [
           {
-            "type": "command",
-            "command": "gh-axi",
-            "timeout": 10
+            "command": "if command -v gh-axi >/dev/null 2>&1; then gh-axi; fi",
+            "timeout": 10,
+            "type": "command"
           }
-        ]
+        ],
+        "matcher": ""
       },
       {
-        "matcher": "",
         "hooks": [
           {
-            "type": "command",
-            "command": "chrome-devtools-axi",
-            "timeout": 10
+            "command": "if command -v chrome-devtools-axi >/dev/null 2>&1; then chrome-devtools-axi; fi",
+            "timeout": 10,
+            "type": "command"
           }
-        ]
+        ],
+        "matcher": ""
       },
       {
-        "matcher": "",
         "hooks": [
           {
-            "type": "command",
-            "command": "lavish-axi",
-            "timeout": 10
+            "command": "if command -v lavish-axi >/dev/null 2>&1; then lavish-axi; fi",
+            "timeout": 10,
+            "type": "command"
           }
-        ]
+        ],
+        "matcher": ""
       },
       {
-        "matcher": "startup|resume|clear|compact",
         "hooks": [
           {
-            "type": "command",
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex context",
-            "timeout": 20
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex context; fi",
+            "timeout": 20,
+            "type": "command"
           }
-        ]
+        ],
+        "matcher": "startup|resume|clear|compact"
       }
     ],
     "Stop": [
@@ -147,9 +158,20 @@
       {
         "hooks": [
           {
-            "type": "command",
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex summarize",
-            "timeout": 60
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex summarize; fi",
+            "timeout": 60,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex subagent-context; fi",
+            "timeout": 20,
+            "type": "command"
           }
         ]
       }
@@ -168,31 +190,9 @@
       {
         "hooks": [
           {
-            "type": "command",
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex session-init",
-            "timeout": 20
-          }
-        ]
-      }
-    ],
-    "PostCompact": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex post-compact",
-            "timeout": 20
-          }
-        ]
-      }
-    ],
-    "SubagentStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$HOME/.local/bin/claude-mem\" hook codex subagent-context",
-            "timeout": 20
+            "command": "if [ -x \"$HOME/.local/bin/claude-mem\" ]; then \"$HOME/.local/bin/claude-mem\" hook codex session-init; fi",
+            "timeout": 20,
+            "type": "command"
           }
         ]
       }
