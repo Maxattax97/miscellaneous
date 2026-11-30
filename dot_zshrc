@@ -458,7 +458,7 @@ zshrc_autoload() {
     fpath+="${HOME}/.zsh_completions"
 
     if type brew > /dev/null 2>&1; then
-        fpath+="$(brew --prefix)/share/zsh/site-functions"
+        fpath+="${HOMEBREW_PREFIX:-$(brew --prefix)}/share/zsh/site-functions"
     fi
 
     if [ -d "/usr/share/zsh/functions/Completion/Unix" ]; then
@@ -823,8 +823,12 @@ zshrc_extensions() {
     fi
 
     if type keychain > /dev/null 2>&1; then
-        local keychain_eval
-        if keychain_eval="$(keychain --eval -q 2>/dev/null)"; then
+        # keychain takes ~250ms on macOS; reuse its env file while that agent is alive.
+        local keychain_eval keychain_env="${HOME}/.keychain/${HOST}-sh"
+        if [[ -r "$keychain_env" ]] && . "$keychain_env" > /dev/null \
+            && [[ -S "${SSH_AUTH_SOCK-}" ]] && kill -0 "${SSH_AGENT_PID-}" 2> /dev/null; then
+            :
+        elif keychain_eval="$(keychain --eval -q 2>/dev/null)"; then
             eval "$keychain_eval"
         fi
     fi
@@ -879,6 +883,26 @@ zshrc_add_path() {
     fi
 }
 
+# Print the stdout of a command, cached until <key> changes; pass the resolved
+# binary path as the key so an upgrade regenerates it.
+zshrc_cached_output() {
+    local name=$1 key=$2 cache content out
+    shift 2
+    cache="${XDG_CACHE_HOME:-$HOME/.cache}/zshrc/${name}"
+    if [[ -r "$cache" ]]; then
+        content="$(<"$cache")"
+        if [[ "${content%%$'\n'*}" == "$key" ]]; then
+            [[ "$content" == *$'\n'* ]] && print -r -- "${content#*$'\n'}"
+            return 0
+        fi
+    fi
+    out="$("$@" 2>/dev/null)" || return 1
+    mkdir -p "${cache:h}"
+    print -r -- "${key}"$'\n'"${out}" >| "$cache"
+    [[ -n "$out" ]] && print -r -- "$out"
+    return 0
+}
+
 zshrc_set_path() {
     # Used to debug the PATH variable.
     pretty_path() {
@@ -922,23 +946,24 @@ zshrc_set_path() {
 
     # Override macOS's outdated curl version. This has to be prefixed so it overrides the /usr/bin/curl path.
     if type brew > /dev/null 2>&1; then
-        if [ -s "$(brew --prefix)/opt/curl/bin/curl" ]; then
-            zshrc_add_path "$(brew --prefix)/opt/curl/bin" before
+        local brew_prefix="${HOMEBREW_PREFIX:-$(brew --prefix)}"
+        if [ -s "${brew_prefix}/opt/curl/bin/curl" ]; then
+            zshrc_add_path "${brew_prefix}/opt/curl/bin" before
         fi
 
-        if [ -d "$(brew --prefix)/opt/make/libexec/gnubin" ]; then
-            zshrc_add_path "$(brew --prefix)/opt/make/libexec/gnubin" before
+        if [ -d "${brew_prefix}/opt/make/libexec/gnubin" ]; then
+            zshrc_add_path "${brew_prefix}/opt/make/libexec/gnubin" before
         fi
 
-        if [ -d "$(brew --prefix)/opt/findutils/libexec/gnubin" ]; then
-            zshrc_add_path "$(brew --prefix)/opt/findutils/libexec/gnubin" before
+        if [ -d "${brew_prefix}/opt/findutils/libexec/gnubin" ]; then
+            zshrc_add_path "${brew_prefix}/opt/findutils/libexec/gnubin" before
         fi
 
-        if [ -d "$(brew --prefix)/opt/binutils/bin" ]; then
-            zshrc_add_path "$(brew --prefix)/opt/binutils/bin" before
-            LDFLAGS="-L$(brew --prefix)/opt/binutils/lib"
+        if [ -d "${brew_prefix}/opt/binutils/bin" ]; then
+            zshrc_add_path "${brew_prefix}/opt/binutils/bin" before
+            LDFLAGS="-L${brew_prefix}/opt/binutils/lib"
             export LDFLAGS
-            CPPFLAGS="-I$(brew --prefix)/opt/binutils/include"
+            CPPFLAGS="-I${brew_prefix}/opt/binutils/include"
             export CPPFLAGS
         fi
 
@@ -984,12 +1009,13 @@ zshrc_set_path() {
     if type gem > /dev/null 2>&1; then
         # Sometimes this path doesn't exist.
         local user_gem_path
-        if user_gem_path=$(gem env user_gemdir 2>/dev/null); then
+        # Cached: each `gem env` starts Ruby (~40ms+).
+        if user_gem_path=$(zshrc_cached_output gem-user-gemdir "${commands[gem]:A}" gem env user_gemdir); then
             zshrc_add_path "${user_gem_path}/bin" before
         fi
 
         local gem_path
-        if gem_path=$(gem env gemdir 2>/dev/null); then
+        if gem_path=$(zshrc_cached_output gem-gemdir "${commands[gem]:A}" gem env gemdir); then
             zshrc_add_path "${gem_path}/bin" before
         fi
     fi
@@ -2114,7 +2140,7 @@ zshrc_set_aliases() {
     if command ls --version 2>/dev/null | grep -q 'GNU coreutils'; then
         if test -r ~/.dircolors; then
             eval "$(dircolors -b ~/.dircolors)"
-        elif [ "$(uname)" = "Darwin" ]; then
+        elif [[ "$OSTYPE" == darwin* ]]; then
             # GNU equivalent of LSCOLORS=ExGxBxDxCxEgEdxbxgxcxd, so colors match BSD ls.
             export LS_COLORS='di=1;34:ln=1;36:so=1;31:pi=1;33:ex=1;32:bd=1;34;46:cd=1;34;43:su=41:sg=46:tw=42:ow=43'
         else
@@ -2345,10 +2371,20 @@ zshrc_set_default_programs() {
 }
 
 zshrc_set_environment_variables() {
-    # We can't use `brew --prefix` here because brew isn't in our path yet.
+    # Inlined `brew shellenv`: running brew costs ~30ms per shell on macOS.
     if [ -s "/opt/homebrew/bin/brew" ]; then
-        eval "$(/opt/homebrew/bin/brew shellenv)"
+        export HOMEBREW_PREFIX="/opt/homebrew"
+        export HOMEBREW_CELLAR="/opt/homebrew/Cellar"
+        export HOMEBREW_REPOSITORY="/opt/homebrew"
+        fpath[1,0]="/opt/homebrew/share/zsh/site-functions"
+        export FPATH
+        export PATH="/opt/homebrew/bin:/opt/homebrew/sbin${PATH+:$PATH}"
+        [ -z "${MANPATH-}" ] || { export MANPATH="${MANPATH%"${MANPATH##*[!:]}"}"; export MANPATH=":${MANPATH#"${MANPATH%%[!:]*}"}"; }
+        export INFOPATH="/opt/homebrew/share/info:${INFOPATH:-}"
     fi
+
+    local _uname
+    _uname="$(uname)"
 
     # macOS and some other distros don't use traditional Linux ls colors.
     export LSCOLORS=ExGxBxDxCxEgEdxbxgxcxd
@@ -2358,12 +2394,12 @@ zshrc_set_environment_variables() {
     # --mouse
     export LESS='--RAW-CONTROL-CHARS --ignore-case --quit-if-one-screen --status-column --tabs=4 --wheel-lines=3'
 
-    if [[ "$(uname)" == "Linux" ]]; then
+    if [[ "$_uname" == "Linux" ]]; then
         CPU_CORES="$(grep "^core id" /proc/cpuinfo | sort -u | wc -l)"
         CPU_THREADS="$(grep "^processor" /proc/cpuinfo | sort -u | wc -l)"
     fi
 
-    if [[ "$(uname)" =~ .*BSD.* ]] || [[ "$(uname)" == "Darwin" ]]; then
+    if [[ "$_uname" =~ .*BSD.* ]] || [[ "$_uname" == "Darwin" ]]; then
         CPU_CORES="$(sysctl -n hw.ncpu)"
         local threads_per_core
         threads_per_core="$(sysctl -n hw.smt_threads 2>/dev/null || echo 1)"
@@ -2400,7 +2436,7 @@ zshrc_set_environment_variables() {
     export NUMCPU="${CPU_THREADS}"
 
     # Get the physical form factor of the machine.
-    if [[ "$(uname)" != "Darwin" ]]; then
+    if [[ "$_uname" != "Darwin" ]]; then
         if [[ -f "/sys/class/dmi/id/chassis_type" ]] ; then
             local chassis_type
             chassis_type="$(cat /sys/class/dmi/id/chassis_type)"
@@ -2439,7 +2475,7 @@ zshrc_set_environment_variables() {
 
     # Fix GPG TTY for MacOS, otherwise you can't do signed commits
     # https://stackoverflow.com/a/57591830
-    if [[ "$(uname)" =~ .*BSD.* ]] || [[ "$(uname)" == "Darwin" ]]; then
+    if [[ "$_uname" =~ .*BSD.* ]] || [[ "$_uname" == "Darwin" ]]; then
         GPG_TTY=$(tty)
         export GPG_TTY
     fi
@@ -2681,7 +2717,7 @@ zshrc_init() {
         zshrc_setup_completion
     fi
     if (( $+commands[wtp] )); then
-        eval "$(command wtp shell-init zsh)"
+        eval "$(zshrc_cached_output wtp-shell-init "${commands[wtp]:A}" command wtp shell-init zsh)"
     fi
 
     if ( $zshrc_dropping_mode ); then
