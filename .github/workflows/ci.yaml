@@ -48,6 +48,15 @@ jobs:
         run: ./test/source_idempotency.zsh
       - name: Check repository template guards
         run: zsh ./test/repo_template_guards.zsh
+      - name: Install chezmoi for the upgrade test
+        run: |
+          curl --fail --silent --show-error --location \
+            https://github.com/twpayne/chezmoi/releases/download/v2.66.0/chezmoi_2.66.0_linux_amd64.tar.gz \
+            --output "$RUNNER_TEMP/chezmoi.tar.gz"
+          tar -xzf "$RUNNER_TEMP/chezmoi.tar.gz" -C "$RUNNER_TEMP" chezmoi
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Check upgrade from the legacy checkout
+        run: zsh ./test/migrate_directory_symlinks.zsh
 
   nix-flake-check:
     name: Check Nix flake
@@ -82,6 +91,25 @@ jobs:
             COMMIT_SHA=${{ env.SOURCE_SHA }}
           cache-from: type=gha,scope=${{ matrix.distro }}
           cache-to: type=gha,mode=max,scope=${{ matrix.distro }},ignore-error=true
+          push: false
+  validate-fedora-upgrade:
+    name: Validate Fedora upgrade
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Install legacy master and upgrade to the triggering revision
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ github.server_url }}/${{ env.SOURCE_REPO }}.git#${{ env.SOURCE_SHA }}
+          file: Dockerfile.fedora
+          target: upgrade-test
+          build-args: |
+            REPO_URL=${{ github.server_url }}/${{ env.SOURCE_REPO }}.git
+            COMMIT_SHA=${{ env.SOURCE_SHA }}
+            LEGACY_COMMIT=6656c34991cc5427d8fed09567db58101e9c9a71
+          cache-from: type=gha,scope=fedora-upgrade
+          cache-to: type=gha,mode=max,scope=fedora-upgrade,ignore-error=true
           push: false
 
   publish-images:

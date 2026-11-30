@@ -1,6 +1,5 @@
-FROM fedora:rawhide
+FROM fedora:rawhide AS checkout
 ARG REPO_URL
-ARG COMMIT_SHA
 ENV DOTFILES_CONTAINER=1
 
 # This is a very up-to-date image, so we aren't going to lock package versions.
@@ -34,6 +33,32 @@ WORKDIR /home/max/src
 RUN git clone "$REPO_URL" miscellaneous
 
 WORKDIR /home/max/src/miscellaneous
+
+FROM checkout AS upgrade-test
+ARG LEGACY_COMMIT
+RUN git checkout --detach "$LEGACY_COMMIT" && \
+	/bin/sh -c 'yes n | AUTOMATED=1 ./install.sh' && \
+	test -L "$HOME/.weechat" && \
+	test -L "$HOME/.config/rofi" && \
+	mkdir -p "$HOME/.weechat/logs" && \
+	echo 'local WeeChat history' > "$HOME/.weechat/logs/upgrade-test.log"
+
+ARG COMMIT_SHA
+RUN GIT_LFS_SKIP_SMUDGE=1 git checkout --detach "$COMMIT_SHA" && \
+	/bin/sh -c 'yes n | AUTOMATED=1 ./install.sh'
+RUN set -eu; \
+	for target in .weechat .config/rofi .config/nvim .zshrc; do \
+		test -e "$HOME/$target" && test ! -L "$HOME/$target" || exit 1; \
+	done; \
+	chezmoi -S "$PWD" verify --exclude=scripts; \
+	chezmoi -S "$PWD" apply; \
+	chezmoi -S "$PWD" verify --exclude=scripts; \
+	test "$(cat "$HOME/.weechat/logs/upgrade-test.log")" = 'local WeeChat history'; \
+	cmp "$HOME/.weechat/logs/upgrade-test.log" config/weechat/logs/upgrade-test.log
+
+# Keep the clean installation as the default target for image builds.
+FROM checkout AS clean-install
+ARG COMMIT_SHA
 RUN git checkout --detach "$COMMIT_SHA" && \
 	/bin/sh -c "yes n | AUTOMATED=1 /home/max/src/miscellaneous/install.sh && \
 	dnf clean all"

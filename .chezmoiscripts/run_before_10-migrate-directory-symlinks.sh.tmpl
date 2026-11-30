@@ -29,14 +29,22 @@ while IFS= read -r -d '' source_path; do
     target+="/$rest"
 
     if [[ -L $target ]]; then
+        link_target=$(readlink -- "$target")
+        copy_contents=1
         if [[ ! -d $target ]]; then
-            echo "Refusing to migrate non-directory managed symlink: $target" >&2
-            exit 1
+            # A checkout update can remove the legacy directory once Git has
+            # deleted its last tracked file. Local files keep it present.
+            legacy_target=${link_target%/}
+            if [[ $legacy_target == "$source_dir/"* && ! -e $legacy_target && ! -L $legacy_target ]]; then
+                copy_contents=0
+            else
+                echo "Refusing to migrate non-directory managed symlink: $target" >&2
+                exit 1
+            fi
         fi
         parent=${target%/*}
-        link_target=$(readlink -- "$target")
         tmp=$(mktemp -d "$parent/.chezmoi-migration.XXXXXXXX")
-        if ! cp -a "$target/." "$tmp/"; then
+        if ((copy_contents)) && ! cp -a "$target/." "$tmp/"; then
             rm -rf -- "$tmp"
             echo "Could not preserve contents of $target" >&2
             exit 1
@@ -48,7 +56,11 @@ while IFS= read -r -d '' source_path; do
             echo "Could not finish migration of $target" >&2
             exit 1
         fi
-        echo "Preserved existing directory contents at $target"
+        if ((copy_contents)); then
+            echo "Preserved existing directory contents at $target"
+        else
+            echo "Replaced dangling legacy directory symlink at $target"
+        fi
     fi
 done < <(
     while IFS= read -r -d '' managed_root; do

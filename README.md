@@ -86,9 +86,11 @@ nvim
 
 Before applying, the migration copies the contents of symlinked managed
 configuration directories into independent directories in your home. This
-preserves local-only files such as WeeChat logs and state; the old link target
-is left intact. The migration runs again safely on later applies. Keep your
-normal backups and review `chezmoi diff` before applying changes.
+preserves local-only files such as WeeChat logs and state and leaves their old
+directories intact. If pulling the update removed a directory from the checkout,
+the migration replaces the dangling symlink and chezmoi installs the managed
+files there. Later applies skip directories already migrated. Keep your normal
+backups and review `chezmoi diff` before applying changes.
 
 ## Updating
 
