@@ -1002,10 +1002,29 @@ zshrc_extensions() {
     #fi
 }
 
+# fastfetch takes ~0.5s, so print its last output and refresh that in the
+# background once it is over 10 minutes old.
+zshrc_fastfetch_banner() {
+    local cache="${XDG_CACHE_HOME:-$HOME/.cache}/zshrc/fastfetch"
+    local -a fresh
+    setopt localoptions extendedglob
+    if [[ ! -s "$cache" ]]; then
+        mkdir -p "${cache:h}"
+        ( umask 077; "${commands[fastfetch]}" --pipe false < /dev/null >| "$cache" ) 2> /dev/null
+    else
+        fresh=( "$cache"(#qN.mm-10) )
+        if (( ! $#fresh )); then
+            ( umask 077; "${commands[fastfetch]}" --pipe false < /dev/null >| "$cache.$$" 2> /dev/null \
+                && mv -f "$cache.$$" "$cache" || rm -f "$cache.$$" ) &!
+        fi
+    fi
+    [[ -s "$cache" ]] && print -r -- "$(<"$cache")"
+}
+
 zshrc_display_banner() {
     if ( ! "$zshrc_low_power" ); then
         if (( $+commands[fastfetch] )); then
-            "${commands[fastfetch]}"
+            zshrc_fastfetch_banner
         elif (( $+commands[neofetch] )); then
             "${commands[neofetch]}" --disable "packages"
         elif (( $+commands[screenfetch] )); then
