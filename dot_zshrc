@@ -429,6 +429,40 @@ zshrc_setup_completion() {
     #fi
 }
 
+zshrc_plugins_enabled() {
+    ( ! $zshrc_dropping_mode ) && [[ "${ZSHRC_LOAD_PLUGINS:-1}" == "1" && -d "${ZPLUG_HOME:-$HOME/.zplug}" ]]
+}
+
+zshrc_compdef_queue() {
+    typeset -ga zshrc_compdefs
+    (( $+functions[compdef] )) || compdef() { zshrc_compdefs+=("${(j: :)${(q)@}}"); }
+}
+
+zshrc_compdef_replay() {
+    local def
+    (( ${+zshrc_compdefs} )) || return 0
+    for def in "${zshrc_compdefs[@]}"; do
+        eval "compdef $def"
+    done
+    unset zshrc_compdefs
+}
+
+# -C skips the fpath scan while the dump is under a day old; the daily full run
+# picks up newly installed completions.
+zshrc_compinit() {
+    local dump=$1
+    local -a fresh
+    setopt localoptions extendedglob
+    fresh=( "$dump"(#qN.mh-24) )
+    autoload -Uz compinit
+    if (( $#fresh )); then
+        compinit -C -d "$dump"
+    else
+        compinit -d "$dump" && command touch "$dump"
+    fi
+    zshrc_compdef_replay
+}
+
 zshrc_autoload() {
     # Keep repeated sourcing from appending the same completion directories.
     typeset -gU fpath
@@ -470,7 +504,13 @@ zshrc_autoload() {
     fi
 
     if [[ "${ZSHRC_LOAD_COMPLETIONS:-1}" == "1" ]]; then
-        autoload -Uz compinit && compinit
+        # zshrc_zplug runs the one compinit after plugins extend fpath; until
+        # then compdef calls queue.
+        if zshrc_plugins_enabled; then
+            zshrc_compdef_queue
+        else
+            zshrc_compinit "${ZDOTDIR:-$HOME}/.zcompdump"
+        fi
         [ -s "${HOME}/.bun/_bun" ] && source "${HOME}/.bun/_bun"
         autoload -Uz bashcompinit && bashcompinit # TODO: I don't think this is working right.
         autoload -Uz promptinit && promptinit
@@ -722,6 +762,173 @@ zshrc_raw_prompt() {
     prompt adam2
 }
 
+# Declarations only: zshrc_zplug_fast keys its cache on this function's body.
+zshrc_zplug_declare() {
+    zplug "zplug/zplug", hook-build: "zplug --self-manage"
+
+    zplug "zsh-users/zsh-history-substring-search"
+    zplug "zsh-users/zsh-autosuggestions"
+    zplug "zsh-users/zsh-completions"
+
+    zplug "mfaerevaag/wd", as:command, use:"wd.sh", hook-load:"wd() { . $ZPLUG_REPOS/mfaerevaag/wd/wd.sh }"
+
+    # This breaks some tools; I have replaced it with a cc alias
+    # zplug "arzzen/calc.plugin.zsh"
+
+    zplug "chrissicool/zsh-256color"
+    zplug "hlissner/zsh-autopair", defer:2
+
+    # Improved bash compatibility
+    # zplug "chrissicool/zsh-bash"
+
+    #zplug "stackexchange/blackbox"
+    zplug "tarrasch/zsh-command-not-found"
+
+    zplug "junegunn/fzf", as:command, rename-to:fzf, \
+        hook-build:"rm ~/.fzf.zsh; ./install --all && source ${HOME}/.fzf.zsh"
+
+    # Install fzf or fzy
+    zplug "b4b4r07/enhancd", use:init.sh, hook-load:"ENHANCD_ENABLE_DOUBLE_DOT=false"
+
+    # git log = glo; git diff = gd; git add = ga; git ignore = gi
+    zplug "wfxr/forgit", defer:1
+
+    # zplug "lukechilds/zsh-nvm"
+    zplug "maxattax97/zsh-nvm"
+
+    zplug "gko/ssh-connect", as:command, use:"ssh-connect.sh", hook-load:". $ZPLUG_REPOS/gko/ssh-connect/ssh-connect.sh"
+
+    if ( ! "$zshrc_low_power" ); then
+        #zplug "bhilburn/powerlevel9k", at:master, use:powerlevel9k.zsh-theme
+        zplug "romkatv/powerlevel10k", as:theme, depth:1
+    fi
+
+    # zplug "ael-code/zsh-colored-man-pages"
+
+    # zplug "supercrabtree/k"
+
+    # zplug "psprint/zsh-navigation-tools" # deleted
+    # zplug "z-shell/zsh-navigation-tools" # alternate
+    zplug "zdharma-continuum/zsh-navigation-tools"
+
+    # Must load last.
+    # zplug "zsh-users/zsh-syntax-highlighting"
+    # zplug "zdharma/fast-syntax-highlighting", defer:3
+    zplug "zdharma-continuum/fast-syntax-highlighting", defer:3
+
+    # Really annoying and doesn't seem to work right?
+    #zplug "hkupty/ssh-agent"
+
+    zplug "MichaelAquilina/zsh-autoswitch-virtualenv"
+}
+
+zshrc_zplug_key() {
+    REPLY="v1 ${zshrc_low_power} ${(j:;:)${(f)functions[zshrc_zplug_declare]}}"
+}
+
+# Run after a complete `zplug load`: records which declarations the cache was
+# built from, and the variables zplug exported, for zshrc_zplug_fast.
+zshrc_zplug_stamp() {
+    local cache=$ZPLUG_CACHE_DIR v
+    [[ -r "$cache/interface" ]] || return
+    zshrc_zplug_key
+    print -r -- "$REPLY"$'\n'"$(<"$cache/interface")" >| "$cache/zshrc.key"
+    for v in ${(M)${(k)parameters[(R)*export*]}:#(_|)ZPLUG_*}; do
+        [[ "$v" == ZPLUG_SUDO_PASSWORD ]] && continue
+        print -r -- "typeset -gx ${v}=${(q)${(P)v}}"
+    done >| "$cache/zshrc.env"
+}
+
+# zplug's init.zsh, `zplug check` and its per-plugin stderr capture cost ~1s on
+# a cold shell. While zplug's cache matches the declarations, source it with
+# minimal stand-ins for zplug's loaders; `zplug` itself loads on first use.
+zshrc_zplug_fast() {
+    local home=${ZPLUG_HOME:-$HOME/.zplug}
+    local cache=${ZPLUG_CACHE_DIR:-$home/cache} f
+    for f in zshrc.key zshrc.env interface fpath.zsh plugin.zsh lazy_plugin.zsh theme.zsh \
+        command.zsh defer_1_plugin.zsh defer_2_plugin.zsh defer_3_plugin.zsh; do
+        [[ -r "$cache/$f" ]] || return 1
+    done
+    zshrc_zplug_key
+    [[ "$(<"$cache/zshrc.key")" == "$REPLY"$'\n'"$(<"$cache/interface")" ]] || return 1
+
+    source "$cache/zshrc.env"
+    typeset -gx ZPLUG_SUDO_PASSWORD
+    # The fpath, autoloads and helper functions zplug's init.zsh sets up, in
+    # its order.
+    source "$ZPLUG_ROOT/autoload/init.zsh"
+    for f in base core io log job sources utils; do
+        fpath=("$ZPLUG_ROOT/base/$f" "${fpath[@]}")
+    done
+    source "$ZPLUG_ROOT/base/utils/theme.zsh"
+    FPATH="$ZPLUG_ROOT/autoload:$FPATH"
+    typeset -gx -U path fpath
+    path=("$ZPLUG_ROOT/bin" "$ZPLUG_BIN" "${path[@]}")
+    fpath=("$ZPLUG_ROOT"/misc/completions(N-/) "$ZPLUG_ROOT/base/sources" "${fpath[@]}")
+    fpath=(${(f)"$(<"$cache/fpath.zsh")"} "${fpath[@]}")
+
+    __zplug::core::load::as_plugin() {
+        local repo hook load_path is_lazy=false
+        while (( $# > 0 )); do
+            case "$1" in
+                --repo) repo=$2; shift ;;
+                --hook) hook=$2; shift ;;
+                --lazy) is_lazy=true ;;
+                *) load_path=$1 ;;
+            esac
+            shift
+        done
+        [[ "$repo" == zplug/zplug ]] && return 0
+        if $is_lazy; then
+            autoload -Uz "${load_path:t}" || return
+        else
+            source "$load_path" || return
+        fi
+        [[ -n "$hook" ]] && eval ${=hook}
+        return 0
+    }
+    __zplug::core::load::as_theme() {
+        __zplug::core::load::as_plugin "$@"
+        setopt prompt_subst
+    }
+    __zplug::core::load::as_command() {
+        local hook load_path link_dir
+        while (( $# > 0 )); do
+            case "$1" in
+                --repo) shift ;;
+                --hook) hook=$2; shift ;;
+                --path) link_dir=$2; shift ;;
+                *) load_path=$1 ;;
+            esac
+            shift
+        done
+        if [[ ! -L "$link_dir/${load_path:t}" ]]; then
+            { chmod 755 "$load_path" && ln -snf "$load_path" "$link_dir"; } &> /dev/null || return
+        fi
+        [[ -n "$hook" ]] && eval ${=hook}
+        return 0
+    }
+
+    {
+        source "$cache/plugin.zsh"
+        source "$cache/lazy_plugin.zsh"
+        source "$cache/theme.zsh"
+        source "$cache/command.zsh"
+        source "$cache/defer_1_plugin.zsh"
+        zshrc_compinit "$ZPLUG_HOME/zcompdump"
+        source "$cache/defer_2_plugin.zsh"
+        source "$cache/defer_3_plugin.zsh"
+    } always {
+        unfunction __zplug::core::load::as_plugin __zplug::core::load::as_theme \
+            __zplug::core::load::as_command
+    }
+
+    zplug() {
+        unfunction zplug
+        source "$ZPLUG_HOME/init.zsh" && zshrc_zplug_declare && zplug "$@"
+    }
+}
+
 zshrc_zplug() {
     if [[ ! -d "$HOME/.zplug" ]]; then
         if [[ "${ZSHRC_ALLOW_PLUGIN_INSTALL:-0}" == "1" ]]; then
@@ -733,16 +940,7 @@ zshrc_zplug() {
     fi
 
     if [[ -d "$HOME/.zplug" ]]; then
-        source "$HOME/.zplug/init.zsh"
-
-        zplug "zplug/zplug", hook-build: "zplug --self-manage"
-
-        zplug "zsh-users/zsh-history-substring-search"
-        zplug "zsh-users/zsh-autosuggestions"
-        zplug "zsh-users/zsh-completions"
-
-        zplug "mfaerevaag/wd", as:command, use:"wd.sh", hook-load:"wd() { . $ZPLUG_REPOS/mfaerevaag/wd/wd.sh }"
-        # For some reason, the hook doesn't always work...
+        # For some reason, the wd hook doesn't always work...
         wd() {
             . "$ZPLUG_REPOS/mfaerevaag/wd/wd.sh"
         }
@@ -750,68 +948,29 @@ zshrc_zplug() {
         if [[ -d "${HOME}/.zplug/repos/mfaerevaag/wd/" ]]; then
             fpath+="${HOME}/.zplug/repos/mfaerevaag/wd/"
         fi
-
-        # This breaks some tools; I have replaced it with a cc alias
-        # zplug "arzzen/calc.plugin.zsh"
-
-        zplug "chrissicool/zsh-256color"
-        zplug "hlissner/zsh-autopair", defer:2
-
-        # Improved bash compatibility
-        # zplug "chrissicool/zsh-bash"
-
-        #zplug "stackexchange/blackbox"
-        zplug "tarrasch/zsh-command-not-found"
-
-        zplug "junegunn/fzf", as:command, rename-to:fzf, \
-            hook-build:"rm ~/.fzf.zsh; ./install --all && source ${HOME}/.fzf.zsh"
-
-        # Install fzf or fzy
-        zplug "b4b4r07/enhancd", use:init.sh, hook-load:"ENHANCD_ENABLE_DOUBLE_DOT=false"
-
-        # git log = glo; git diff = gd; git add = ga; git ignore = gi
-        zplug "wfxr/forgit", defer:1
-
         export NVM_LAZY_LOAD=true
         export NVM_CACHE_LOAD=true
-        # zplug "lukechilds/zsh-nvm"
-        zplug "maxattax97/zsh-nvm"
-
-        zplug "gko/ssh-connect", as:command, use:"ssh-connect.sh", hook-load:". $ZPLUG_REPOS/gko/ssh-connect/ssh-connect.sh"
         alias sshc='ssh-connect'
 
-        if ( ! "$zshrc_low_power" ); then
-            #zplug "bhilburn/powerlevel9k", at:master, use:powerlevel9k.zsh-theme
-            zplug "romkatv/powerlevel10k", as:theme, depth:1
-        fi
+        zshrc_zplug_fast && return
 
-        # zplug "ael-code/zsh-colored-man-pages"
+        source "$HOME/.zplug/init.zsh"
+        zshrc_zplug_declare
 
-        # zplug "supercrabtree/k"
-
-        # zplug "psprint/zsh-navigation-tools" # deleted
-        # zplug "z-shell/zsh-navigation-tools" # alternate
-        zplug "zdharma-continuum/zsh-navigation-tools"
-
-        # Must load last.
-        # zplug "zsh-users/zsh-syntax-highlighting"
-        # zplug "zdharma/fast-syntax-highlighting", defer:3
-        zplug "zdharma-continuum/fast-syntax-highlighting", defer:3
-
-        # Really annoying and doesn't seem to work right?
-        #zplug "hkupty/ssh-agent"
-
-        zplug "MichaelAquilina/zsh-autoswitch-virtualenv"
-
+        local zplug_complete=true
         if ! zplug check; then
             if [[ "${ZSHRC_ALLOW_PLUGIN_INSTALL:-0}" == "1" ]]; then
                 zplug install
             else
+                zplug_complete=false
                 echo "zplug plugins are missing. Set ZSHRC_ALLOW_PLUGIN_INSTALL=1 to install automatically."
             fi
         fi
 
-        zplug load
+        if zplug load && $zplug_complete; then
+            zshrc_zplug_stamp
+        fi
+        zshrc_compdef_replay
     else
         echo "Failed to load zplug plugins."
     fi
