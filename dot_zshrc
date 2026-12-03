@@ -1137,6 +1137,11 @@ zshrc_set_path() {
             zshrc_add_path "${brew_prefix}/opt/findutils/libexec/gnubin" before
         fi
 
+        # GNU ls and friends on macOS, so `ls dir -lah` works as on Linux.
+        if [[ "$OSTYPE" == darwin* ]] && [ -d "${brew_prefix}/opt/coreutils/libexec/gnubin" ]; then
+            zshrc_add_path "${brew_prefix}/opt/coreutils/libexec/gnubin" before
+        fi
+
         if [ -d "${brew_prefix}/opt/binutils/bin" ]; then
             zshrc_add_path "${brew_prefix}/opt/binutils/bin" before
             LDFLAGS="-L${brew_prefix}/opt/binutils/lib"

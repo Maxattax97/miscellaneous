@@ -296,6 +296,7 @@ case "$response" in
                     binutils
                     btop
                     chezmoi
+                    coreutils
                     ctags
                     curl
                     fastfetch
