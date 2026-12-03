@@ -82,17 +82,6 @@
       {
         "hooks": [
           {
-            "command": "if [ -f \"$HOME/.codex/hooks/pre_tool_use_safety.py\" ]; then exec python3 \"$HOME/.codex/hooks/pre_tool_use_safety.py\"; fi",
-            "statusMessage": "Checking command safety policy",
-            "timeout": 5,
-            "type": "command"
-          }
-        ],
-        "matcher": "^Bash$"
-      },
-      {
-        "hooks": [
-          {
             "command": "if [ -x \"${AI_USAGE_HOME:-$HOME/.tmux/plugins/tmux-ai-usage}/scripts/ai-activity\" ]; then \"${AI_USAGE_HOME:-$HOME/.tmux/plugins/tmux-ai-usage}/scripts/ai-activity\" --agent codex begin; fi",
             "statusMessage": "Updating tmux agent activity",
             "timeout": 5,

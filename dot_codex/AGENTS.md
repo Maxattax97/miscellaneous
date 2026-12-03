@@ -17,17 +17,17 @@ their own sake.
 
 ## Git
 
-- No AI attribution in commits or PR bodies: no `Co-Authored-By:`, no
-  "Generated with" line.
-- Commit messages and PR titles use Conventional Commits: `type(scope): subject`,
-  type one of `feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `build`, `ci`,
-  `chore`. Subject at most 72 characters, imperative, no trailing period.
-- Stage by explicit path, never `git add -A`, `-u`, or `.`.
-- Local git (commit, branch, switch, worktree, stash, rebase, merge, tag) needs
-  no approval. Ask first when work would be lost: `reset --hard`, checkout or
-  restore of modified paths, `clean`, `stash drop/clear`, `branch -D`.
-- `git push` asks every time; force, mirror, and delete pushes are blocked.
-  gh reads are free, gh writes ask, and merges and deletes are blocked.
+- Local Git operations, including staging and commits, do not need approval.
+  AI attribution is allowed. Preserve user work and use judgment before losing it.
+- Make atomic commits as you work, grouping each coherent change with its
+  relevant tests and avoiding unrelated changes.
+- Before pushing, inspect the actual push remote URL. A personal remote is a
+  repository owned by `maxattax97` on `github.com`, or by `max` on
+  `git.alanocull.com` (including SSH and HTTPS URLs). Only push to `main` or
+  `master` on a verified personal remote. Do not push to any other remote or
+  branch. Do not infer ownership from a local directory name.
+- For personal repositories, use Git directly; do not use the GitHub API or
+  `gh`. The user does not use pull requests for these repositories.
 
 ## Fixed model routing
 
