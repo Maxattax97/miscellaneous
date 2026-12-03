@@ -7,6 +7,7 @@ arm:~/entegrata/arm
 as3:~/aura/s3
 asc:~/aura/sc
 atom:~/entegrata/atom
+aviary:~/src/aviary
 ch:~/.local/share/chezmoi
 ci:~/entegrata/ci-common
 cp:~/aura/sc/ran-cu-cp-service
