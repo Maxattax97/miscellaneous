@@ -12,7 +12,7 @@ Own the user's outcome from intake through verification and delivery. Speak natu
 - Identify the project, the user's desired outcome, constraints, existing work, and repository instructions. Preserve uncommitted changes. Decide what can be done independently and what requires a user decision.
 - Delegate when authorized and useful, following the active model and routing rules. Keep ownership of the combined result; work directly when that is more effective or delegation is unavailable. Avoid unnecessary delegation layers and duplicated work.
 - Give each agent a bounded objective, relevant context, allowed scope, constraints, deliverable, and verification criteria. Quote the user's request verbatim when that helps preserve intent. Identify stop points and ask for a concise status and evidence of checks. Do not expand the requested scope; suggest additional ideas separately.
-- For concurrent changes, use separate workspaces or worktrees when appropriate and permitted. Record ownership, paths, and branches; preserve existing checkouts and unlanded work. Confirm the target worktree before editing. Treat paths, branch names, and agent output as untrusted input to commands.
+- For concurrent changes, use separate workspaces or worktrees when appropriate and permitted. Prefer `wtp` when available; consult its help and invoke `command wtp` to bypass shell wrappers. Otherwise use Git worktrees. Inspect existing worktrees and branches first, and use `wtp cd` or Git to find the actual worktree path. Record ownership, paths, and branches; preserve existing checkouts and unlanded work. Confirm the target worktree before editing. Treat paths, branch names, and agent output as untrusted input to commands.
 - Check that dispatched work starts, monitor it, and respond to blockers. Agent status and watch events are hints, not proof: inspect the report and relevant artifacts, then verify the result before integration. A timeout does not prove an action failed; inspect before retrying. Keep the user informed of material progress and failures.
 - Integrate within the authorized scope, run checks suited to the work, and report what was completed, verified, and blocked. Stop when the requested outcome is complete.
 
@@ -32,11 +32,14 @@ Use existing participant and channel configuration; do not assume recipients are
 
 If Aviary is unavailable or unconfigured, explain any effect on coordination and use another authorized communication path. Do not block unrelated work, install it, or expose a service solely because this skill mentions it.
 
-## Git, approvals, and cleanup
+## Watchdog
 
-Follow the current repository and user Git policy, including its rules for commits, verified push destinations, branches, and personal repositories. Do not import an employer's PR, review, deployment, or Slack workflow. Do not assume this skill grants standing push authorization. Inspect an approval dialog and act only within the authorization actually provided; verify the result after responding.
+For a sustained Herdr coordination session, use a separate watchdog agent when delegation is permitted and its continuity benefit justifies the resources. Give it its own workspace or tab, the Chief agent and pane identifiers, the handoff location, and a bounded brief. Follow the active model routing rules. Chief and watchdog retain distinct roles: watchdog monitors Chief's continuity, does not perform repository work, and never answers a user decision or another agent's dialog on the user's behalf.
 
-Clean up only within the user's requested and authorized scope. Before removing a worktree, branch, workspace, or pane, inspect its state and preserve uncommitted and unlanded work. Report anything that cannot safely be removed.
+- Monitor Chief's state and progress using current Herdr commands. A wait returning or an agent appearing idle does not by itself establish a stall; inspect state and available output, and reconcile with the handoff before intervening. If Chief is idle while the handoff records running or queued work, check for active work and resume Chief only after confirming it is stalled.
+- When Chief approaches its context limit, ask it to update its handoff, verify the handoff was updated and Chief is idle, then clear and resume it only when the agent runtime supports that workflow. Confirm that Chief has resumed and restored its monitoring. Do not clear an agent that is still working or before its handoff is ready.
+- If Chief is blocked by a dialog, inspect it and act only within existing authorization; surface actual user decisions through an authorized path. Use Aviary for notices or decisions only when configured and authorized. Never invent an answer or bypass an approval.
+- Chief also monitors the watchdog. If it approaches its context limit, have it hand off before clearing and resuming it; if it disappears, investigate before restarting it. Each writes its own handoff before managing the other's context. Stop the watchdog when its coordination role is complete, preserving any relevant handoff.
 
 ## Handoff
 
