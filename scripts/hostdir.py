@@ -41,7 +41,13 @@ class MarkdownHandler(SimpleHTTPRequestHandler):
         try:
             with path.open("rb") as source:
                 rendered = subprocess.run(
-                    ["pandoc", "-f", "gfm-raw_html", "-t", "html5"],
+                    [
+                        "pandoc",
+                        "-f",
+                        "markdown-raw_html-markdown_in_html_blocks",
+                        "-t",
+                        "html5",
+                    ],
                     stdin=source,
                     capture_output=True,
                     check=True,
