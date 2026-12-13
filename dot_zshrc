@@ -1407,13 +1407,7 @@ zshrc_load_library() {
     # Host the current directory via HTTP
     # shellcheck disable=2329
     hostdir() {
-        if type "npx" > /dev/null 2>&1; then
-            npx http-server
-        elif type "python3" > /dev/null 2>&1; then
-            python3 -m http.server
-        elif type "python" > /dev/null 2>&1; then
-            python -m SimpleHTTPServer
-        fi
+        python3 "${DOTFILES_PATH}/scripts/hostdir.py" "$@"
     }
 
     # Type a string of text letter by letter.
