@@ -106,7 +106,7 @@ Both installations must support machine API forwarding, and the remote server mu
 
 ## Start and coordinate an agent
 
-Default to a sibling pane in the current tab and the current working directory. Do not create a workspace, tab, worktree, or different cwd unless the user explicitly requests that topology or location.
+Keep one Herdr workspace per repository and give each agent working in that repository its own tab in that workspace. Reuse the existing repository workspace. Use a separate Git worktree only when isolation is useful; prefer `wtp` when available, otherwise use Git worktree commands. Inspect existing worktrees and branches first, and preserve existing checkouts and unlanded work. For agents in the same tab, default to a sibling pane in the current working directory. Do not create a workspace, tab, worktree, or different cwd unless the user or this repository-scoped layout calls for it.
 
 Honor a direction requested by the user. Otherwise inspect the caller pane:
 
