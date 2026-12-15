@@ -30,24 +30,31 @@ their own sake.
 - For personal repositories, use Git directly; do not use the GitHub API or
   `gh`. The user does not use pull requests for these repositories.
 
-## Fixed model routing
+## Model routing
 
-Use only the following provider-specific model assignments:
+Use the provider assignments below for Claude and Open Source. Their primary
+and secondary assignments are fixed; do not change them or invent reasoning
+efforts for Open Source models.
 
 | Provider | Primary: main chat thread | Secondary: subagents |
 | --- | --- | --- |
 | Claude | Opus 5.5 High | Haiku 5.5 Medium |
-| Codex | GPT-6.1 Terra Medium | GPT-6 Luna Medium |
 | Open Source | MiMo-V2.6-Pro | MiMo-V2.6-Flash |
 
-The primary is mandatory for the main chat thread. Every subagent must use the
-secondary for the same provider. These are exclusive assignments, not defaults:
-do not consider or select other models or reasoning efforts, including for
-escalation, review, fallback, or quota pressure. Do not invent reasoning effort
-settings for the Open Source models.
+For Codex, choose a model by the work's role:
 
-For Codex subagents, explicitly select `gpt-6-luna` with `medium` reasoning.
-The Codex main thread uses `gpt-6.1-terra` with `medium` reasoning.
+| Role | Model and effort | When to use it |
+| --- | --- | --- |
+| Planning / architecture | GPT-6.3 Astra Medium (`gpt-6.3-astra`, `medium`) | Architecture, consequential design decisions, difficult root-cause reasoning |
+| Main / everyday work | GPT-6.2 Sol Medium (`gpt-6.2-sol`, `medium`) | Normal engineering work, implementation, debugging, and working through an existing plan |
+| Cheap mechanical work | GPT-6 Luna Low (`gpt-6-luna`, `low`) | Bounded edits, formatting, straightforward transformations, and easily validated tasks |
+
+Use Main / everyday work as the managed default for the Codex main thread and
+subagents. Route a task to Planning / architecture or Cheap mechanical work
+when its scope matches that role, selecting the exact model and effort when
+starting that agent. Policy changes do not switch an already-running session;
+verify the runtime supports an exact identifier before claiming that it can be
+selected. Do not substitute a different model or effort when one is unavailable.
 
 Prefer one context-owning main agent when coherent understanding matters. The
 main agent retains ownership through implementation and verification. Do not
@@ -71,8 +78,9 @@ contexts unless independent solutions are intentionally valuable.
 
 Prefer an owner with bounded reconnaissance, investigation, or mechanical agents.
 Do not build manager-to-manager-to-worker chains or recursive delegation
-hierarchies. Use explicit spawn model and effort settings to enforce the fixed
-secondary assignment.
+hierarchies. For Claude and Open Source, use explicit spawn model and effort
+settings to enforce the fixed secondary assignment. For Codex, use explicit
+role-based model and effort settings for each spawned agent.
 
 ## Verification
 

@@ -2,12 +2,12 @@
 # Preserve machine-local Codex state while enforcing repository-managed defaults.
 exec awk '
     function root_defaults() {
-        if (!model) print "model = \"gpt-6.1-terra\""
+        if (!model) print "model = \"gpt-6.2-sol\""
         if (!effort) print "model_reasoning_effort = \"medium\""
         if (!approvals) print "approvals_reviewer = \"auto_review\""
     }
     function agent_defaults() {
-        if (!submodel) print "default_subagent_model = \"gpt-6-luna\""
+        if (!submodel) print "default_subagent_model = \"gpt-6.2-sol\""
         if (!subeffort) print "default_subagent_reasoning_effort = \"medium\""
     }
     function tui_defaults() {
@@ -35,7 +35,7 @@ exec awk '
         next
     }
     section == "" && /^[[:space:]]*model[[:space:]]*=/ {
-        print "model = \"gpt-6.1-terra\""
+        print "model = \"gpt-6.2-sol\""
         model = 1
         next
     }
@@ -50,7 +50,7 @@ exec awk '
         next
     }
     section == "agents" && /^[[:space:]]*default_subagent_model[[:space:]]*=/ {
-        print "default_subagent_model = \"gpt-6-luna\""
+        print "default_subagent_model = \"gpt-6.2-sol\""
         submodel = 1
         next
     }
