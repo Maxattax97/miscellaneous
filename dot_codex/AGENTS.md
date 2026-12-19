@@ -21,6 +21,11 @@ their own sake.
   AI attribution is allowed. Preserve user work and use judgment before losing it.
 - Make atomic commits as you work, grouping each coherent change with its
   relevant tests and avoiding unrelated changes.
+- Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+  Write a short subject in the form `<type>(<optional scope>): <summary>`, for
+  example `fix(parser): handle empty input` or `docs: explain setup`. Use
+  `feat` for new features and `fix` for bug fixes. Mark breaking changes with
+  `!` before the colon or a `BREAKING CHANGE:` footer.
 - Before pushing, inspect the actual push remote URL. A personal remote is a
   repository owned by `maxattax97` on `github.com`, or by `max` or `zenicraft`
   on `git.alanocull.com` (including SSH and HTTPS URLs). Push verified
