@@ -27,13 +27,41 @@ Use the first Herdr workspace for coordination. Give Aviary, Chief, and Watchdog
 
 Before starting additional agents or resource-heavy work, consider available Linux memory, CPU load, and the work already running. For example, inspect `uptime`, `nproc`, and `free -h`; account for container or cgroup limits when applicable. If the machine is under pressure, queue work and recheck before releasing it gradually. Do not impose a fixed threshold or polling loop when the workload and environment do not warrant one.
 
-Keep a bounded Herdr wait for each active agent where supported. On return or timeout, check the agent list and read the latest status and enough surrounding output to understand it. Before relaying completion or a blocker, read the complete report. If a timeout yields no new progress, inspect the pane and state before calling it stalled or retrying; re-arm monitoring while work remains. Do not parse private transcripts. If Herdr is unavailable, use another authorized agent mechanism; if none is available, report the blocker. Do not install or start services merely to satisfy this skill.
+### Monitor active work
+
+- At dispatch, record the active agent and Herdr pane IDs, any external terminal panes involved (such as an operator-owned tmux pane running SSH), and who can act there. Ask the agent to flag any step expected to need interactive authentication before starting it.
+- While any task is active, sweep the active agents and their relevant panes every 30–60 seconds, even when Herdr reports `working` and the wake bridge is silent. Use a bounded event wait or a timer as the trigger. Check all active targets on each sweep. Avoid serial waits that each consume the whole interval. Re-arm after every wake, timeout, or early return. If access fails, report which target is unobservable and use an authorized fallback.
+- On each sweep, reconcile Herdr state, the agent's latest report, relevant external pane state, and pending Aviary decisions. Inspect only enough recent terminal state to classify it. A `working` agent can be blocked by a subprocess prompt, and an idle or done state still needs a completion report and evidence. Treat a quiet build as active until there is evidence of a blocker or exit. Do not send keys, cancel, retry, or restart based on silence or a timeout.
+- If the agent or an external foreground command is waiting for authentication, surface the blocker immediately using the Aviary procedure below. Check for an existing decision for that same prompt first. After the operator acts, confirm that the prompt cleared and the work resumed or exited. Reconcile the decision and agent state before treating the task as complete.
+
+Example checks for one sweep on Linux, using a known agent name and an authorized external tmux pane. Run the Herdr check only in the Herdr context required by the Herdr skill.
+
+```bash
+# Wait for a change or the next sweep, using at most one such wait per sweep.
+herdr agent wait "$agent" --until blocked --until done --until idle --timeout 30000
+
+# Run after a wake or timeout, including when the target still says working.
+timeout 5s herdr agent get "$agent"
+timeout 5s tmux display-message -p -t "$tmux_pane" \
+  '#{pane_id} dead=#{pane_dead} foreground=#{pane_current_command}'
+# Optional prompt check. Print only a signal, never the captured terminal text.
+(
+  set -o pipefail
+  timeout 5s tmux capture-pane -p -t "$tmux_pane" |
+    awk 'tolower($0) ~ /password:[[:space:]]*$/ { found=1 }
+         END { print (found ? "password prompt candidate" : "no password prompt match") }'
+)
+```
+
+Use `herdr agent list` or `herdr agent get` for agent metadata. When authorized and safe, use `herdr agent read "$agent" --source visible --lines 12` or `herdr pane read "$pane" --source visible --lines 12` for a bounded inspection. A prompt match can be stale, and a failed read or no match does not prove progress. Corroborate with foreground state or an agent report. Keep screen contents out of messages, logs, and handoffs. Do not parse private transcripts. If Herdr is unavailable, use another authorized agent mechanism; if none is available, report the blocker. Do not install or start services merely to satisfy this skill.
 
 ## Aviary
 
 At startup, check whether `aviary` is installed and configured. If so, load its skill if available, otherwise consult its current CLI reference, and use the configured trusted endpoint. Aviary coordinates communication; it does not launch or supervise agent processes. Give each participating agent its own Herdr agent name as its Aviary identity and include the endpoint and relevant communication instructions in its brief. Send communications only when authorized by the user's request and applicable rules.
 
 Agents submit a decision when a real user choice or required authorization blocks progress, including clear options, a recommendation, and a reason, then wait for the answer. If a dialog prevents the agent from submitting, Chief may submit the decision on its behalf when authorized. Agents submit completion notices when done; use notices for status and FYIs, not decisions. Chief continues to monitor agents through Herdr. The user can answer in the configured Aviary interface; do not duplicate decisions in chat unless needed or requested.
+
+Include this instruction in task briefs that may involve authentication: when a command waits for sudo, SSH, MFA, or other interactive authentication, immediately submit an Aviary decision from a separate control context if available. Give the host, pane ID, safe command name, and options such as authenticate directly in that pane or defer. If the agent cannot submit, Chief should surface the decision when authorized. Ask the operator to enter credentials only at the original trusted prompt. Never request, capture, paste, or relay credential values through Aviary or terminal automation.
 
 Chief reconciles the durable decision queue at startup and as work changes: identify new, answered, stale, or superseded items and maintain priorities according to the current CLI and authorized scope. Close or resolve stale items only when supported and authorized, with a reason; never represent a recommendation or administrative resolution as the user's answer. Ask the user when a priority requires their judgment.
 
@@ -45,7 +73,7 @@ If Aviary is unavailable or unconfigured, explain any effect on coordination and
 
 For a sustained Herdr coordination session, use the Watchdog tab in the first workspace alongside Chief and Aviary. Reuse the running watchdog when available. Start one if needed when delegation is permitted and resources allow. Give it the Chief agent and pane identifiers, both handoff paths below, and the watchdog responsibilities in this section as its brief. Apply the Chief and Watchdog model assignment above when launching a Codex watchdog. Chief and watchdog retain distinct roles: watchdog monitors Chief's continuity, does not perform repository work, and never answers a user decision or another agent's dialog on the user's behalf.
 
-- Monitor Chief's state and progress using current Herdr commands. If waits return immediately while Chief is monitoring work, use bounded periodic checks instead. A wait returning or an agent appearing idle does not by itself establish a stall; inspect state and available output, and reconcile with the handoff before intervening. If Chief is idle or done for 10 minutes with running or queued work in the handoff, check for active commands before prompting it to resume.
+- Monitor Chief's state and confirm its periodic sweeps continue while work is active. Use the active agent and external pane IDs from the handoff to check a suspected missed blocker, even when Herdr says `working`. Notify Chief of a confirmed prompt or a missed sweep with the pane ID and safe command name. Check existing decisions before escalating. A wait returning or an agent appearing idle does not by itself establish a stall. If Chief is idle or done for 10 minutes with running or queued work in the handoff, check for active commands before prompting it to resume.
 - When a reliable runtime context indicator approaches 95%, ask Chief to update its handoff, verify the handoff changed and Chief is idle, then clear and resume it only when the agent runtime supports that workflow. Confirm that Chief has resumed and restored its monitoring. Do not clear an agent that is still working or before its handoff is ready; if no reliable context indicator exists, follow the runtime's own context management.
 - If Chief is blocked by a dialog, inspect it and act only within existing authorization; surface actual user decisions through an authorized path. Use Aviary for notices or decisions only when configured and authorized. Never invent an answer or bypass an approval.
 - Chief also monitors the watchdog. If it approaches its context limit, have it hand off before clearing and resuming it; if it disappears, investigate before restarting it. Each writes its own handoff before managing the other's context. Stop the watchdog when its coordination role is complete, preserving any relevant handoff.
@@ -61,7 +89,7 @@ Use this structure, omitting empty sections only when they are clearly inapplica
 ## Role and rules
 Objective, Chief and watchdog identifiers, standing user instructions, and constraints.
 ## Running
-Agent, workspace and pane, task, worktree and branch, current step, and monitoring state.
+Agent, workspace and pane, relevant external pane IDs and who can act there, task, worktree and branch, current step, last sweep and next check, and any pending blocker decision.
 ## Queued
 Task and verbatim intent, intended owner, and release condition.
 ## Waiting on user
