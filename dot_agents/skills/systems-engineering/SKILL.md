@@ -19,6 +19,11 @@ Carry stakeholder intent through stories, requirements, design, verification, an
 - Define the actor, trigger, normal flow, interruption or failure, and recovery in the concept of operations. Allocate system responsibilities in architecture, including who owns state and which interfaces cross boundaries. Record selected designs, rejected options when useful, and unresolved parameters with their owners, evidence needs, and affected work.
 - Reconcile revisions with the current baseline. Preserve requirement and test IDs where their meaning survives. If a criterion changes, say which evidence still applies and what must be rerun. Keep stakeholder approval, implementation, verification, and operational acceptance visible as distinct states.
 
+### Publish a requested full baseline
+
+- When the user asks for a full baseline, link the authoritative stories, requirements, verification plan, ordered implementation and verification tickets, and traceability from the README or project index. Follow any reference layout the user explicitly names. Use a compact equivalent only when it still exposes every requested artifact. Keep scratch notes and proposals separate from the formal baseline, and preserve them unless the user authorizes pruning.
+- Before handoff, follow the README or index links and check that they resolve to the current artifacts. Verify forward traceability from stories through requirements to verification and tickets, and reverse traceability from checks and tickets back to the requirements and source stories. Check acceptance evidence against its criteria and keep planned or missing evidence explicit. Verify that direct ticket prerequisites are valid and that the dependency graph has no cycles.
+
 ## Plan and execute delivery
 
 - Prefer the smallest end-to-end slice that delivers the highest-impact outcome. Assign release and user-impact priority independently. Make implementation and verification tickets small enough to complete and accept independently. Cite requirement and test IDs, state the prerequisites, and split broad delivery groups where they conceal separate deliverables.
