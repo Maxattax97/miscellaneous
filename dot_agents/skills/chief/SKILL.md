@@ -30,15 +30,40 @@ Before starting additional agents or resource-heavy work, consider available Lin
 ### Monitor active work
 
 - At dispatch, record the active agent and Herdr pane IDs, any external terminal panes involved (such as an operator-owned tmux pane running SSH), and who can act there. Ask the agent to flag any step expected to need interactive authentication before starting it.
-- While any task is active, sweep the active agents and their relevant panes every 30–60 seconds, even when Herdr reports `working` and the wake bridge is silent. Use a bounded event wait or a timer as the trigger. Check all active targets on each sweep. Avoid serial waits that each consume the whole interval. Re-arm after every wake, timeout, or early return. If access fails, report which target is unobservable and use an authorized fallback.
+- While authorized work remains active or queued, sweep assignments, their agents and relevant panes, and the ready queue every 30–60 seconds, even when the wake bridge is silent. Reconcile immediately at startup, on resumption, and after a relevant event. Use one bounded wait or timer between sweeps. If a wait returns the same state immediately, use the timer for the next sweep. Avoid serial waits that each consume the whole interval. If access fails, record which target is unobservable and use an authorized fallback. Stop the active cadence when all work is complete or the remaining work is parked on a known blocker, decision, or explicit deferral. Keep the relevant watcher armed and reconcile on a change or at the recorded next check.
 - On each sweep, reconcile Herdr state, the agent's latest report, relevant external pane state, and pending Aviary decisions. Inspect only enough recent terminal state to classify it. A `working` agent can be blocked by a subprocess prompt, and an idle or done state still needs a completion report and evidence. Treat a quiet build as active until there is evidence of a blocker or exit. Do not send keys, cancel, retry, or restart based on silence or a timeout.
 - If the agent or an external foreground command is waiting for authentication, surface the blocker immediately using the Aviary procedure below. Check for an existing decision for that same prompt first. After the operator acts, confirm that the prompt cleared and the work resumed or exited. Reconcile the decision and agent state before treating the task as complete.
+
+### Reconcile and continue work
+
+Use the handoff as the dispatch record. On each sweep, match the stable work item to its current owner, assignment, prerequisites, and last observed progress. Check the live agent and any foreground or background work before treating a pane as available.
+
+| Observed state | Chief action |
+| --- | --- |
+| Working or quiet build | Keep monitoring. If the expected checkpoint passes or the report becomes stale, inspect recent state and ask once for the current step and next checkpoint through a channel that will preserve the running command. Record when to check again. |
+| Blocked or awaiting a decision | Record the exact blocker, owner, affected work, and next check or release condition. Reuse the relevant pending decision or submit one when operator input is needed. On an answer, check the authorization, dependencies, and live blocker again before continuing. Other ready work can proceed. |
+| Done or idle with a report | Check the report against the assignment and acceptance evidence. Record the outcome before releasing its dependents or submitting the operator completion decision. If evidence is missing, ask for the specific missing result and keep the assignment open. |
+| Idle with no outstanding assignment | Continue the highest-priority authorized work whose direct prerequisites and required decisions are satisfied, using a suitable available agent. If nothing is ready, record the reason and the event or time to revisit it. |
+| State or delivery uncertain | Check Herdr, the work report, and retained decisions or receipts. Keep the assignment reserved until you establish whether it started or is safe to release. |
+
+Before dispatch or resumption, record the work item, owner, intended action, and any claim or decision reference. Confirm that no other agent has the same assignment or claim. Record the submission and observed start or blocker. Treat a prompt timeout or an early return as uncertain delivery. Reconcile the original assignment before retrying or reassigning it. When all ready work has an owner, wait for the next sweep or event.
 
 Example checks for one sweep on Linux, using a known agent name and an authorized external tmux pane. Run the Herdr check only in the Herdr context required by the Herdr skill.
 
 ```bash
-# Wait for a change or the next sweep, using at most one such wait per sweep.
-herdr agent wait "$agent" --until blocked --until done --until idle --timeout 30000
+# Set working_agent only from a fresh sweep for a target still working.
+chief_wait_for_sweep() {
+  local start=$SECONDS remaining
+  if [[ -n "${1:-}" ]] &&
+    timeout 35s herdr agent wait "$1" --until blocked --until done --until idle --timeout 30000; then
+    return 0
+  fi
+  remaining=$((30 - (SECONDS - start)))
+  if ((remaining > 0)); then
+    sleep "$remaining"
+  fi
+}
+chief_wait_for_sweep "${working_agent:-}"
 
 # Run after a wake or timeout, including when the target still says working.
 timeout 5s herdr agent get "$agent"
@@ -90,7 +115,7 @@ If Aviary is unavailable or unconfigured, explain any effect on coordination and
 
 For a sustained Herdr coordination session, use the Watchdog tab in the first workspace alongside Chief and Aviary. Reuse the running watchdog when available. Start one if needed when delegation is permitted and resources allow. Give it the Chief agent and pane identifiers, both handoff paths below, and the watchdog responsibilities in this section as its brief. Apply the Chief and Watchdog model assignment above when launching a Codex watchdog. Chief and watchdog retain distinct roles: watchdog monitors Chief's continuity, does not perform repository work, and never answers a user decision or another agent's dialog on the user's behalf.
 
-- Monitor Chief's state and confirm its periodic sweeps continue while work is active. Use the active agent and external pane IDs from the handoff to check a suspected missed blocker, even when Herdr says `working`. Notify Chief of a confirmed prompt or a missed sweep with the pane ID and safe command name. Check existing decisions before escalating. A wait returning or an agent appearing idle does not by itself establish a stall. If Chief is idle or done for 10 minutes with running or queued work in the handoff, check for active commands before prompting it to resume.
+- Monitor Chief's state and confirm its periodic sweeps continue while work is active or ready. Use the recorded next sweep, active agent and external pane IDs, and ready queue to check suspected missed blockers, reports, or ready work. Check whether Chief is already acting or a decision is pending before sending one reminder with the work item and observed state. Leave dispatch and reassignment to Chief. A wait returning or an agent appearing idle does not by itself establish a stall.
 - When a reliable runtime context indicator approaches 95%, ask Chief to update its handoff, verify the handoff changed and Chief is idle, then clear and resume it only when the agent runtime supports that workflow. Confirm that Chief has resumed and restored its monitoring. Do not clear an agent that is still working or before its handoff is ready; if no reliable context indicator exists, follow the runtime's own context management.
 - If Chief is blocked by a dialog, inspect it and act only within existing authorization; surface actual user decisions through an authorized path. Use Aviary for notices or decisions only when configured and authorized. Never invent an answer or bypass an approval.
 - Chief also monitors the watchdog. If it approaches its context limit, have it hand off before clearing and resuming it; if it disappears, investigate before restarting it. Each writes its own handoff before managing the other's context. Stop the watchdog when its coordination role is complete, preserving any relevant handoff.
@@ -106,9 +131,9 @@ Use this structure, omitting empty sections only when they are clearly inapplica
 ## Role and rules
 Objective, Chief and watchdog identifiers, standing user instructions, and constraints.
 ## Running
-Agent, workspace and pane, relevant external pane IDs and who can act there, task, worktree and branch, current step, last sweep and next check, Aviary project ID and owners, latest work report and status evidence, and any linked blocker decisions.
+Work item and assignment or claim reference, agent, workspace and pane, relevant external pane IDs and who can act there, worktree and branch, dispatch and observed start state, last progress evidence, next checkpoint, last sweep and next check, Aviary project ID and owners, latest work report and linked blocker decisions.
 ## Queued
-Task and verbatim intent, intended owner, and release condition.
+Task and verbatim intent, intended owner, direct prerequisites, authorization or decision needed, and release condition.
 ## Waiting on user
 Decision, relevant agent, recommendation, and Aviary identity or reference if applicable. For pending completion acknowledgments, record the decision ID, task reference, and latest response state.
 ## Done
