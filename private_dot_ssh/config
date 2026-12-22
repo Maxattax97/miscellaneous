@@ -6,6 +6,10 @@
 #	 ssh-copy-id <host>
 #
 # NOTE: Includes must be at the top of the file!
+#
+# Leave KexAlgorithms to OpenSSH and system crypto policy. Current OpenSSH
+# prefers hybrid post-quantum key exchange and keeps classical fallbacks.
+# Use scripts/check-ssh-pq.sh from this repo to check an alias after overrides.
 
 Include ~/.ssh/aura_ssh_config
 

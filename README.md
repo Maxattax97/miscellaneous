@@ -70,6 +70,24 @@ The common utilities installer installs [wtp](https://github.com/satococoa/wtp) 
 zsh
 ```
 
+### Post-quantum key exchange
+
+Use current clients and keep their hybrid key exchange defaults. The managed
+SSH configuration leaves algorithm selection to OpenSSH and the host's crypto
+policy. OpenSSH 10 starts with a hybrid by default and retains classical options
+for older peers. Check a trusted SSH alias with
+`bash scripts/check-ssh-pq.sh <alias>`. The check runs `ssh -G`, so it evaluates
+normal SSH configuration rules without opening an SSH session. It reports the
+local preference. The negotiated result also depends on the server.
+
+Current Firefox and Chromium-based browsers offer hybrid key agreement by
+default. When troubleshooting an individual browser, check `about:policies`
+or the browser's policy page (such as `chrome://policy`) for overrides.
+Applications using OpenSSL 3.5 or later can also inherit its hybrid default.
+Application and distribution policies can override those defaults. Use
+`curl --version` to identify curl's TLS backend before applying OpenSSL guidance.
+Keep the normal certificate checks and secure classical fallbacks in place.
+
 ### `tmux`
 
 In tmux, you must install your plugins with the key combination `Ctrl-a I`.
