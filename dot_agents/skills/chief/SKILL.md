@@ -59,11 +59,18 @@ Use `herdr agent list` or `herdr agent get` for agent metadata. When authorized 
 
 At startup, check whether `aviary` is installed and configured. If so, load its skill if available, otherwise consult its current CLI reference, and use the configured trusted endpoint. Aviary coordinates communication; it does not launch or supervise agent processes. Give each participating agent its own Herdr agent name as its Aviary identity and include the endpoint and relevant communication instructions in its brief. Send communications only when authorized by the user's request and applicable rules.
 
-Agents submit a decision when a real user choice or required authorization blocks progress, including clear options, a recommendation, and a reason, then wait for the answer. If a dialog prevents the agent from submitting, Chief may submit the decision on its behalf when authorized. Agents submit completion notices when done; use notices for status and FYIs, not decisions. Chief continues to monitor agents through Herdr. The user can answer in the configured Aviary interface; do not duplicate decisions in chat unless needed or requested.
+Agents submit a decision when a real user choice or required authorization blocks progress, including clear options, a recommendation, and a reason, then wait for the answer. If a dialog prevents the agent from submitting, Chief may submit the decision on its behalf when authorized. Agents report completion through their existing work report or handoff path. Chief reads that report and handles the operator notification below. Chief continues to monitor agents through Herdr. The user can answer in the configured Aviary interface; do not duplicate decisions in chat unless needed or requested.
 
 Include this instruction in task briefs that may involve authentication: when a command waits for sudo, SSH, MFA, or other interactive authentication, immediately submit an Aviary decision from a separate control context if available. Give the host, pane ID, safe command name, and options such as authenticate directly in that pane or defer. If the agent cannot submit, Chief should surface the decision when authorized. Ask the operator to enter credentials only at the original trusted prompt. Never request, capture, paste, or relay credential values through Aviary or terminal automation.
 
 Chief reconciles the durable decision queue at startup and as work changes: identify new, answered, stale, or superseded items and maintain priorities according to the current CLI and authorized scope. Close or resolve stale items only when supported and authorized, with a reason; never represent a recommendation or administrative resolution as the user's answer. Ask the user when a priority requires their judgment.
+
+### Notify the operator of completion
+
+- After confirming an operator task is complete, Chief submits one operator-visible Aviary decision in the normal decision queue for that task, even when the task needs no further action. Follow any explicit operator preference for grouping, skipping, or routing notifications. Agent work reports and intermediate milestones do not trigger their own completion decisions.
+- Name the task and state the outcome, evidence, limitations, and any remaining next step in plain language. Link the report, commit, or artifact when available. Distinguish checks actually run from checks still pending. Offer choices such as **Acknowledge result** and **Request follow-up**, with the custom answer path for details. Keep any decision that grants new authorization separate.
+- Use the current Aviary decision submission operation (`submit` with `request`), Chief's configured identity as the requester, and a fresh submission identity for the completion. Record the task reference, submission identity, and exact payload or its location in the handoff before sending. Check for an existing receipt before submitting after resumption. After timeout or disconnect, recover the receipt by retrying the exact identity and payload. Record the returned decision ID under **Done** and track its response under **Waiting on user**. If submission is blocked, record the blocker and tell the operator through an authorized channel that the decision was not delivered.
+- Monitor the decision ID through Aviary watch hints and durable status reads during normal coordination and on resumption. Record acknowledgment and clear the waiting entry. If the operator requests follow-up, clarify the scope when needed, record it, and route authorized work. Keep monitoring other tasks while an acknowledgment is pending.
 
 Use existing participant and channel configuration; do not assume recipients are listening or create channels unnecessarily. Inbox reads are non-destructive. Watch events are hints: reconcile against durable state on connection and after a hint. Give each new submission a unique identity, retain its exact payload, and after an uncertain outcome retry only the same identity and content. A recommendation or deferral is not an answer. Never answer a user's live decision on their behalf. The service has no authentication, authorization, or encryption; use only a trusted deployment and do not treat routing labels as identities.
 
@@ -93,9 +100,9 @@ Agent, workspace and pane, relevant external pane IDs and who can act there, tas
 ## Queued
 Task and verbatim intent, intended owner, and release condition.
 ## Waiting on user
-Decision, relevant agent, recommendation, and Aviary identity or reference if applicable.
+Decision, relevant agent, recommendation, and Aviary identity or reference if applicable. For pending completion acknowledgments, record the decision ID, task reference, and latest response state.
 ## Done
-Outcome, agent report location, verification evidence, and remaining limitations.
+Outcome, agent report location, verification evidence, and remaining limitations. Record the completion decision submission identity, payload location, receipt ID or delivery blocker, and any acknowledgment or follow-up.
 ## Next steps
 Concrete actions and acceptance criteria, including outstanding worktrees and unpushed branches.
 ## Lessons
