@@ -1,0 +1,35 @@
+---
+name: NixOS workstation smoke
+
+on: # yamllint disable-line rule:truthy
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  workstation-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Report acceleration availability
+        run: |
+          if [ ! -c /dev/kvm ]; then
+            echo "No KVM device. The smoke test permits QEMU software emulation."
+          fi
+      - name: Install Nix
+        uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+      - name: Boot and exercise the desktop
+        run: |
+          nix build --print-build-logs ./nix#workstation-smoke --out-link "$RUNNER_TEMP/workstation-smoke"
+          cp "$RUNNER_TEMP/workstation-smoke/bspwm-terminal.png" "$RUNNER_TEMP/bspwm-terminal.png"
+      - name: Upload desktop evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: bspwm-terminal
+          path: ${{ runner.temp }}/bspwm-terminal.png
+          if-no-files-found: error

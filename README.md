@@ -58,6 +58,9 @@ herdr, pinentry-mac, ruby, and similar).
 `nix profile upgrade` re-reads `packages.txt` but keeps `nix/flake.lock`; to
 move to newer nixpkgs, run `nix flake update` in `nix/` and commit the lock.
 
+For a disposable NixOS bspwm desktop, see the
+[workstation VM inventory, headed runbook, and automated smoke check](nix/workstation/README.md).
+
 ### `zsh`
 
 Open a fresh shell and let the zsh plugins automatically install. You may have to restart your shell, sometimes it breaks.

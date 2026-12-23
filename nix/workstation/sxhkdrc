@@ -1,0 +1,15 @@
+# Guest-safe subset of the workstation shortcuts.
+super + Return
+    st -t "Miscellaneous terminal"
+
+super + space
+    rofi -show drun
+
+super + backslash
+    pcmanfm --no-desktop
+
+super + {_,shift + }w
+    bspc node -{c,k}
+
+super + {_,shift + }{1-9,0}
+    bspc {desktop -f,node -d} '^{1-9,10}'

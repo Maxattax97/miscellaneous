@@ -1,0 +1,86 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.misc.workstation;
+in
+{
+  options.misc.workstation = {
+    toolset = lib.mkOption {
+      type = lib.types.package;
+      description = "Existing miscellaneous package catalog, resolved for the guest.";
+    };
+    fullToolset = lib.mkEnableOption "the full package catalog and additional desktop applications" // {
+      default = true;
+    };
+  };
+
+  config = {
+    networking.hostName = "misc-workstation";
+    services.openssh.enable = false;
+    security.sudo.enable = false;
+    users.mutableUsers = false;
+    # This only disables the privileged-account lockout assertion. The guest
+    # uses LightDM autologin as desktop and has no administrative login.
+    users.allowNoPasswordLogin = true;
+    users.users.desktop = {
+      isNormalUser = true;
+      description = "Disposable workstation VM user";
+      shell = pkgs.zsh;
+    };
+    programs.zsh.enable = true;
+
+    services.xserver = {
+      enable = true;
+      displayManager.lightdm.enable = true;
+      windowManager.bspwm = {
+        enable = true;
+        configFile = pkgs.writeShellScript "bspwmrc" (builtins.readFile ./bspwmrc.sh);
+        sxhkd.configFile = ./sxhkdrc;
+      };
+    };
+    services.displayManager = {
+      defaultSession = "none+bspwm";
+      autoLogin = {
+        enable = true;
+        user = "desktop";
+      };
+    };
+
+    environment.systemPackages =
+      (with pkgs; [
+        st
+        rofi
+        pcmanfm
+        dunst
+        flameshot
+        git
+        neovim
+        ripgrep
+        tmux
+      ])
+      ++ lib.optionals cfg.fullToolset (
+        [ cfg.toolset ]
+        ++ (with pkgs; [
+          codex
+          firefox
+          inkscape
+          libreoffice
+          mpv
+          nextcloud-client
+          copyq
+          picom
+          polybar
+        ])
+      );
+
+    virtualisation = {
+      memorySize = 4096;
+      cores = 2;
+    };
+    system.stateVersion = "26.05";
+  };
+}

@@ -1,5 +1,5 @@
 {
-  description = "Max's personal CLI set; packages.txt maps each tool to where it used to come from";
+  description = "Max's personal package profiles and NixOS bspwm evaluation VM";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 
@@ -27,13 +27,44 @@
           ignoreCollisions = true;
         };
       forAll = f: lib.genAttrs systems (s: f nixpkgs.legacyPackages.${s});
+      vmSystem = "x86_64-linux";
+      vmPkgs = nixpkgs.legacyPackages.${vmSystem};
+      workstation = {
+        imports = [ ./workstation/desktop.nix ];
+        misc.workstation.toolset = env vmPkgs "misc-all" (_: true);
+      };
+      workstationVm = lib.nixosSystem {
+        system = vmSystem;
+        modules = [
+          workstation
+          "${nixpkgs}/nixos/modules/virtualisation/qemu-vm.nix"
+          {
+            virtualisation = {
+              graphics = true;
+              restrictNetwork = true;
+              useHostCerts = false;
+              useNixStoreImage = true;
+            };
+          }
+        ];
+      };
     in
     {
-      packages = forAll (pkgs: rec {
-        all = env pkgs "misc-all" (_: true);
-        # For profiles that also hold a separate toolchain flake providing the `base` tools.
-        personal = env pkgs "misc-personal" (r: !lib.elem "base" (flags r));
-        default = all;
-      });
+      nixosConfigurations.misc-workstation = workstationVm;
+      packages = forAll (
+        pkgs:
+        rec {
+          all = env pkgs "misc-all" (_: true);
+          # For profiles that also hold a separate toolchain flake providing the `base` tools.
+          personal = env pkgs "misc-personal" (r: !lib.elem "base" (flags r));
+          default = all;
+        }
+        // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == vmSystem) {
+          workstation-vm = workstationVm.config.system.build.vm;
+          workstation-smoke = vmPkgs.testers.runNixOSTest (import ./workstation/smoke.nix {
+            inherit workstation;
+          });
+        }
+      );
     };
 }
