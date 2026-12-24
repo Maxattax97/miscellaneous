@@ -37,8 +37,12 @@ nix build ./nix#workstation-vm --out-link "$vm_state/vm"
 )
 ```
 
-LightDM logs in the disposable `desktop` user. Press Super+Enter for the
-terminal, Super+Space for Rofi, or Super+Backslash for the file manager.
+LightDM logs in the disposable `desktop` user. The bspwm session starts with
+a solid background and a Polybar strip showing workspaces I through X and the
+launcher and terminal shortcuts. bspwm tiles the windows on each workspace.
+Press Super+Enter for the terminal, Super+Space for the Rofi application launcher,
+or Super+Backslash for the file manager. Click a workspace in the bar or press
+Super+1 through Super+0 to switch. Add Shift to move the focused window there.
 Close QEMU after the check. Use a fresh state directory to start with a fresh
 guest disk. The guest uses a Nix store image, restricted networking with no
 forwarded ports, and no SSH server. Do not supply a host home directory as a
@@ -51,9 +55,9 @@ nix build --print-build-logs --no-link --print-out-paths ./nix#workstation-smoke
 ```
 
 This boots the same desktop module in a smaller test profile, waits for
-LightDM, bspwm, and sxhkd, checks the ten desktop names and representative CLI
-tools, sends Super+Enter through X11, asserts that the terminal window appears,
-and saves a screenshot in the result. The driver runs in the builder, so a
+LightDM, bspwm, and sxhkd, checks the bar, the ten desktop names, and representative
+CLI tools, then exercises workspace switching, the launcher, and the terminal
+through X11. It saves launcher and terminal screenshots. The driver runs in the builder, so a
 headed host session is unnecessary. It needs an x86_64 Nix Linux builder
 capable of NixOS VM tests. KVM speeds it up when available. The smoke test
 also permits software emulation.

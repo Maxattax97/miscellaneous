@@ -51,11 +51,15 @@ in
       };
     };
 
+    environment.etc."misc-workstation/polybar.ini".text = builtins.readFile ./polybar.ini;
+    fonts.packages = [ pkgs.dejavu_fonts ];
     environment.systemPackages =
       (with pkgs; [
         st
         rofi
         pcmanfm
+        polybar
+        xsetroot
         dunst
         flameshot
         git
@@ -74,7 +78,6 @@ in
           nextcloud-client
           copyq
           picom
-          polybar
         ])
       );
 
