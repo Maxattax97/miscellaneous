@@ -39,7 +39,8 @@ in
       windowManager.bspwm = {
         enable = true;
         configFile = pkgs.writeShellScript "bspwmrc" (builtins.readFile ./bspwmrc.sh);
-        sxhkd.configFile = ./sxhkdrc;
+        # Keep the config in the guest closure even without the host store share.
+        sxhkd.configFile = pkgs.writeText "sxhkdrc" (builtins.readFile ./sxhkdrc);
       };
     };
     services.displayManager = {
