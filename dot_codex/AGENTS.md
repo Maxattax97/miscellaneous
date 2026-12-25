@@ -50,7 +50,7 @@ For Codex, choose a model by the work's role:
 
 | Role | Model and effort | When to use it |
 | --- | --- | --- |
-| Planning / architecture | GPT-6.3 Astra Medium (`gpt-6.3-astra`, `medium`) | Architecture, consequential design decisions, difficult root-cause reasoning |
+| Planning / architecture | GPT-6.3 Astra Medium (`gpt-6.3-astra`, `medium`) | Writing or revising agent skills, architecture, consequential design decisions, difficult root-cause reasoning |
 | Main / everyday work | GPT-6.2 Sol Medium (`gpt-6.2-sol`, `medium`) | Normal engineering work, implementation, debugging, and working through an existing plan |
 | Cheap mechanical work | GPT-6 Luna Low (`gpt-6-luna`, `low`) | Bounded edits, formatting, straightforward transformations, and easily validated tasks |
 
@@ -60,6 +60,12 @@ when its scope matches that role, selecting the exact model and effort when
 starting that agent. Policy changes do not switch an already-running session;
 verify the runtime supports an exact identifier before claiming that it can be
 selected. Do not substitute a different model or effort when one is unavailable.
+
+For skill authoring, use `writing-skills` and select the planning tier even for
+small edits. If the current Codex thread lacks that assignment, delegate the
+writing to a verified planning agent. For Claude and Open Source, keep skill
+writing on the primary thread so fixed secondary assignments stay intact.
+Running a skill uses the role appropriate to the underlying task.
 
 Prefer one context-owning main agent when coherent understanding matters. The
 main agent retains ownership through implementation and verification. Do not
