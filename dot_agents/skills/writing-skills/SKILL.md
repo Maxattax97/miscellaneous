@@ -10,8 +10,8 @@ Use the provider's top-tier planning model for skill authorship and substantive 
 ## Start with behavior
 
 1. Identify who will use the skill, which requests should select it, the observable outcome, and the limits on authority. For revisions, inspect the current instructions, resources and callers before removing behavior.
-2. Pick realistic cases before editing. Include a normal request, a nearby request that should bypass the skill, and a failure or recovery case where mistakes matter. Write down what would count as success. Use existing examples or safe fixtures and establish the current behavior where practical.
-3. Locate the decision that needs help. For a cost complaint, trace one ordinary run and one idle or retry path. Count repeated model turns, context reads, tool output and duplicated work across agents. Distinguish measured usage from suspected causes.
+2. Separate discovery from execution. For discovery, pair a realistic request that implies the skill without naming it with a near miss that shares its vocabulary but needs a different action. For example, “revise the watchdog skill” should select this workflow and “run the watchdog skill” should bypass it. For execution, define observable success on the normal path and a consequential failure or recovery path. Include any action that must never occur.
+3. Locate the decision that needs help. For a cost complaint, examine an ordinary run and an idle or retry path using safe fixtures or authorized metrics. Count repeated model turns, context reads, tool output and duplicated work across agents. Keep private transcripts, prompts and secrets out of diagnostics.
 
 ## Write for discovery and execution
 
@@ -24,6 +24,8 @@ Use the provider's top-tier planning model for skill authorship and substantive 
 
 ## Check the result
 
-Validate metadata, links, dependencies and changed helpers using available local checks. Exercise the cases in a clean context where possible. Observe selection, which resources load, actions taken, evidence returned and where the agent stops. Test intended models and hosts when available, especially the least capable supported executor. Use isolated fixtures for actions with side effects.
+Validate metadata, links, dependencies and changed helpers locally. For a small edit, a focused check and case walkthrough may suffice. Isolate side effects with fixtures. For consequential or uncertain behavior, compare against the prior version (or no skill for new work) using the same inputs, model, host and starting state in separate clean contexts where available. Prioritize the least capable supported executor.
 
-Compare outcomes and costs with the baseline. Correct specific failures and rerun affected cases. Report what was exercised, what was only inspected and what remains unverified. A shorter file alone does not establish lower runtime cost.
+- Check discovery against the available descriptions. Record misses and unwanted selections separately. Explicit invocation can test execution alone.
+- Check loaded resources, actions, returned evidence and stopping point against the expected outcome. Use verifiable assertions for objective behavior and inspect actual outputs alongside user feedback for qualities like clarity. Compare measured turns, tokens or elapsed time where relevant. A shorter file alone does not establish lower runtime cost.
+- Fix the underlying decision and explain why it matters. Rerun affected cases. When tuning repeatedly, reserve a fresh scenario or phrasing for a final check against overfitting. Report observed results, inspection-only conclusions and remaining gaps separately.
