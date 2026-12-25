@@ -5,6 +5,7 @@ exec awk '
         if (!model) print "model = \"gpt-6.2-sol\""
         if (!effort) print "model_reasoning_effort = \"medium\""
         if (!approvals) print "approvals_reviewer = \"auto_review\""
+        if (!permissions_default) print "default_permissions = \"workspace-network\""
     }
     function agent_defaults() {
         if (!submodel) print "default_subagent_model = \"gpt-6.2-sol\""
@@ -26,6 +27,7 @@ exec awk '
         if (section == "agents") agent_defaults()
         if (section == "tui") tui_defaults()
         if ($0 ~ /^\[mcp_servers\.freecad\][[:space:]]*$/) freecad = 1
+        if ($0 ~ /^\[permissions\.workspace-network\]/) network_profile = 1
         if ($0 ~ /^\[agents\][[:space:]]*$/) section = "agents"
         else if ($0 ~ /^\[tui\][[:space:]]*$/) section = "tui"
         else section = "other"
@@ -47,6 +49,11 @@ exec awk '
     section == "" && /^[[:space:]]*approvals_reviewer[[:space:]]*=/ {
         print "approvals_reviewer = \"auto_review\""
         approvals = 1
+        next
+    }
+    section == "" && /^[[:space:]]*default_permissions[[:space:]]*=/ {
+        print "default_permissions = \"workspace-network\""
+        permissions_default = 1
         next
     }
     section == "agents" && /^[[:space:]]*default_subagent_model[[:space:]]*=/ {
@@ -90,6 +97,12 @@ exec awk '
             print ""
             print "[tui]"
             tui_defaults()
+        }
+        if (!network_profile) {
+            print ""
+            print "[permissions.workspace-network]"
+            print "extends = \":workspace\""
+            print "network.enabled = true"
         }
     }
 '
