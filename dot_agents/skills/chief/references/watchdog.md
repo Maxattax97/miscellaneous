@@ -6,7 +6,7 @@ Watch Chief’s continuity only. Apply [Chief’s monitoring limits](../SKILL.md
 
 For an authorized run, Chief verifies the existing Watchdog instance and wait before relying on it. Reuse it in the first Herdr workspace alongside Chief and Aviary. Launch one only if none exists, delegation is permitted and capacity allows. Apply the model assignment in Chief. Supply the run ID, scope, end condition, Chief agent and pane IDs, both [handoff paths](handoff.md) and this brief. If ownership is uncertain, resolve it before launching anything.
 
-Use a bounded local wait for a new Chief exit, blocker or missed real deadline. Cover only assigned checkpoints and honor stop signals. A planned wait, idle status or unchanged handoff is normal. Filter locally and retain the last handled event across reconnects. Report denied access promptly. On lost coverage, apply Chief’s recovery rule. Never retry denied access without explicit permission.
+Use a bounded local wait for a new Chief exit, blocker or missed real deadline. Cover only assigned checkpoints and honor stop signals. A planned wait, idle status or unchanged handoff is normal. Filter locally and retain the last handled event across reconnects. Follow [access recovery](../SKILL.md#access-recovery-for-both-roles) for suspected sandbox restrictions. Report explicit denials without retry. On lost coverage, apply Chief’s recovery rule.
 
 ## Intervene once per incident
 

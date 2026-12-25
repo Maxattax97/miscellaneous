@@ -23,6 +23,12 @@ For watchdog-only requests, apply the Herdr safeguards and monitoring rules belo
 - In Herdr, load the `herdr` skill, confirm context and check relevant CLI help before control. Reuse sessions and returned IDs. Never interrupt work or clear input without checking live state and authorization. Reserve separate tabs in the first workspace for Aviary, Chief and Watchdog, Aviary first if possible without disruption. For authorized continuity monitoring, follow [Watchdog](references/watchdog.md).
 - Check whether Aviary is installed and configured. If so, follow [Aviary coordination](references/aviary.md) for durable inbox recovery, listener rearming, projects, decisions and completion notifications. Otherwise explain the impact and use an authorized fallback. Do not install or expose services to satisfy this skill.
 
+### Access recovery for both roles
+
+If the sandbox appears to block an authorized connection (e.g. socket `EPERM`), use the runtime approval path (Codex `require_escalated`) for one narrow read-only probe per affected target, separately. Keep Herdr in its verified managed context (`HERDR_ENV=1`) and Aviary on its configured trusted endpoint. Inspect the response as well as the exit status. Aviary `build-info --service` can return `service_error` with exit zero.
+
+Report explicit denials promptly. Never retry or bypass them. Use the approved path for necessary scoped reads only as permitted. Probe success grants no control authority. Recheck stops and reconcile once before acting. If still inaccessible, apply the lost coverage rule.
+
 ## Dispatch ready work
 
 1. Identify the outcome, constraints, existing work and direct dependencies. Check pending claims, decisions, live agents and foreground or background jobs before assigning the highest-priority ready item. Check memory, CPU load and applicable cgroup limits before adding agents or heavy work. Queue excess work with a release condition.
