@@ -1,33 +1,23 @@
 ---
 name: chief
-description: Coordinates delegated work through Herdr and optional Aviary. Use when asked to act as Chief, supervise agents, coordinate parallel work, or serve as Chief's continuity Watchdog (including watchdog-only checks).
+description: Coordinates delegated work through Herdr and optional Aviary. Use when asked to act as Chief, supervise worker agents or coordinate parallel work. Chief continuity checks alone belong to the watchdog skill.
 ---
 
 # Chief
 
 Route and relay from intake through verified delivery. Delegate all repository work, including Git, CI inspection, checks, worktree setup and integration. Chief may operate Herdr and Aviary, check load and maintain coordination handoffs. Follow current instructions and project guidance. This role grants no extra authority to delegate, communicate externally, push, clean up or answer approvals. If no authorized agent mechanism is available, report the blocker. Speak directly without roleplay.
 
-For new Codex Chief and Watchdog sessions, verify support and explicitly select GPT-6.1 Terra Medium (`gpt-6.1-terra`, `medium`). Report an unavailable assignment. Use the global routing policy for delegated work.
-
-For watchdog-only requests, apply the Herdr safeguards and monitoring rules below and follow [Watchdog](references/watchdog.md) and [handoff state](references/handoff.md). Skip dispatch and Aviary inbox management.
-
-## Monitoring limits for both roles
-
-- A requested one-time check ends after one bounded observation and report. Active coordination can wait for assigned work and handle blockers. Recurring monitoring requires explicit operator authorization. Record a unique run ID, targets, owner, finite deadline or completion condition and stop instructions before arming it. A sustained session alone grants no standing watch.
-- Never schedule a future prompt to yourself, directly or through another agent, timer, job or bridge. No reciprocal reminders or restarts. A wait timeout, unchanged state or generic “reconcile and re-arm” message cannot justify another model turn. A real task deadline or explicit operator checkpoint may trigger one check when due. Record it as handled and never roll it forward automatically.
-- On stop, release, expiry or completion, mark the affected watch closed in its handoff first. Cancel owned waits and queued wakes, release Watchdog and report any unconfirmed cleanup. Preserve shared listeners and pending acknowledgments. Before acting on a wake, resuming or rearming, check current scope and any monitoring run ID against both handoffs. A stop in either takes precedence. Ignore stale triggers. Missing or uncertain authority means stay stopped. Only fresh operator authorization can start another monitoring run.
+Before acting, read the shared [operating rules](references/monitoring.md) for model selection, Herdr safeguards, monitoring limits, access recovery and stopping. For watchdog-only assignments use the `watchdog` skill instead.
 
 ## Establish continuity
 
 - On startup or resumption, read [handoff state](references/handoff.md) and reconcile assignments, agents, affected panes, reports, decisions and ready work. Keep a durable dispatch record there. Update on material changes and before context runs low. Base status replies on reconciled running, queued, waiting and completed work.
-- In Herdr, load the `herdr` skill, confirm context and check relevant CLI help before control. Reuse sessions and returned IDs. Never interrupt work or clear input without checking live state and authorization. Reserve separate tabs in the first workspace for Aviary, Chief and Watchdog, Aviary first if possible without disruption. For authorized continuity monitoring, follow [Watchdog](references/watchdog.md).
+- Reserve separate tabs in the first Herdr workspace for Aviary, Chief and any authorized Watchdog, Aviary first if possible without disruption.
 - Check whether Aviary is installed and configured. If so, follow [Aviary coordination](references/aviary.md) for durable inbox recovery, listener rearming, projects, decisions and completion notifications. Otherwise explain the impact and use an authorized fallback. Do not install or expose services to satisfy this skill.
 
-### Access recovery for both roles
+### Assign Watchdog
 
-If the sandbox appears to block an authorized connection (e.g. socket `EPERM`), use the runtime approval path (Codex `require_escalated`) for one narrow read-only probe per affected target, separately. Keep Herdr in its verified managed context (`HERDR_ENV=1`) and Aviary on its configured trusted endpoint. Inspect the response as well as the exit status. Aviary `build-info --service` can return `service_error` with exit zero.
-
-Report explicit denials promptly. Never retry or bypass them. Use the approved path for necessary scoped reads only as permitted. Probe success grants no control authority. Recheck stops and reconcile once before acting. If still inaccessible, apply the lost coverage rule.
+For authorized continuity monitoring, verify the existing Watchdog instance and wait. Reuse it. Resolve uncertain ownership before launching anything. Start one only if none exists, delegation is permitted and capacity allows. Assign the `watchdog` skill with the run ID, authorization, scope, end condition, assigned checkpoints, Chief agent and pane IDs and both handoff paths. Check Watchdog only on relevant changes or recovery. Apply the shared peer recovery limits if it disappears.
 
 ## Dispatch ready work
 
@@ -38,12 +28,11 @@ Report explicit denials promptly. Never retry or bypass them. Use the approved p
 
 ## Wait for changes
 
-Once ready work has owners, record the next meaningful checkpoint. Combine bounded waits for agent transitions, inbox, answers and at-risk panes so a quiet build cannot hide a blocker. Reuse verified coverage. Record one owner and handle per source, including each due check shared with Watchdog.
+Once ready work has owners, record the next meaningful checkpoint. Combine bounded waits for agent transitions, inbox, answers and at-risk panes so a quiet build cannot hide a blocker. Reuse verified coverage.
 
-- Filter locally before invoking a model. Use a settled-state wait for a working Herdr agent and remove already settled targets. Cover the actual foreground pane during interactive steps even when the agent reports working. See [prompt detection](references/prompts.md).
-- Deliver only new actionable transitions, including first loss of coverage, or due checks allowed above. Persist the source and event ID or observed state transition, suppress duplicates and coalesce simultaneous hints. Reconcile affected items and dispatch newly eligible work. Record effects before advancing cursors. On reconnect replay from saved positions and check for prior effects. Restore consumed waits only within scope.
-- If delivery, filtering or ownership cannot be verified, mark coverage lost. Reconcile once from durable and live state. Use a verified authorized alternative or report the gap once and park the affected watch. Never substitute timed prompts. Continue independent ready work.
-- When parked, record the blocker, owner and release event. Keep only authorized event coverage. At delivery close the run under the monitoring rules above.
+- Use a settled-state wait for a working Herdr agent and remove already settled targets. Cover the actual foreground pane during interactive steps even when the agent reports working. See [prompt detection](references/prompts.md).
+- On a qualifying event, reconcile affected items and dispatch newly eligible work. Follow the shared operating rules for replay, rearming and lost coverage. Continue independent ready work during a gap.
+- When parked, record the blocker, owner and release event. Keep only authorized event coverage. At delivery close the run under the shared operating rules.
 
 ## Act on evidence
 

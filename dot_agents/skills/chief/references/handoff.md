@@ -2,7 +2,9 @@
 
 Use `${XDG_STATE_HOME:-$HOME/.local/state}/chief/handoff.md` for Chief and `${XDG_STATE_HOME:-$HOME/.local/state}/chief/watchdog.md` for watchdog. Create the directory when needed. Update the appropriate handoff when coordination state materially changes and before context runs low. On resumption, check for stop or expiry before any live action. For active work reconcile it with live Herdr state and agent reports before acting. Do not copy private transcripts or credentials. Record lasting user corrections only through the active memory policy.
 
-Use this structure, omitting empty sections only when they are clearly inapplicable.
+If `watchdog.md` is absent, Chief can still reconcile authorized current work after checking available stop instructions. Record Watchdog coverage as unverified. Never infer permission to launch or rearm a watch from a missing file or a request to resume Chief.
+
+Watchdog records only its scope, Chief identifiers, continuity evidence, waits, interventions and cleanup. Chief uses this structure, omitting empty sections only when they are clearly inapplicable.
 
 ```markdown
 # Chief handoff
