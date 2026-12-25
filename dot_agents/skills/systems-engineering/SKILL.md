@@ -1,11 +1,11 @@
 ---
 name: systems-engineering
-description: Turn stakeholder feedback or an existing project backlog into a traceable systems engineering baseline and delivery plan. Use when asked to consolidate user stories, derive requirements and acceptance criteria, align the concept of operations and architecture, or sequence implementation and verification tickets.
+description: Turns stakeholder feedback or a backlog into a traceable systems engineering baseline and delivery plan. Use to consolidate user stories, derive requirements and acceptance criteria, align operations and architecture, or sequence and deliver linked implementation and verification tickets.
 ---
 
 # Systems engineering
 
-Carry stakeholder intent through stories, requirements, design, verification, and delivery. Work at the stage the user requested. Use the repository's existing documents and conventions before introducing new artifacts.
+Carry stakeholder intent through stories, requirements, design, verification, and delivery. Use the repository's existing documents and conventions. For planning alone, deliver and check the requested artifacts, then stop. When implementation is authorized, update only the planning needed to resolve gaps affecting delivery and proceed to ready work within scope.
 
 ## Capture and reconcile intent
 
@@ -28,5 +28,6 @@ Carry stakeholder intent through stories, requirements, design, verification, an
 
 - Prefer the smallest end-to-end slice that delivers the highest-impact outcome. Assign release and user-impact priority independently. Make implementation and verification tickets small enough to complete and accept independently. Cite requirement and test IDs, state the prerequisites, and split broad delivery groups where they conceal separate deliverables.
 - Work from the highest-priority ready item in the active release. Give necessary prerequisites its effective priority. Use direct ticket dependencies and check for cycles. Generate any requested dependency diagram from the same relationships, with arrows from prerequisites to dependents. See [planning and evidence examples](references/planning-and-evidence.md) when designing checks or a delivery graph.
-- Under implementation authorization, verify through normal entry points. Record the commit, relevant setup, test, result, and limitations. Use representative operators and environments to validate workflow outcomes. Keep tests planned, locally exercised, or accepted according to the evidence actually obtained.
+- Under implementation authorization, verify through normal entry points. Record the commit, relevant setup, test, result, and limitations. Reuse evidence when the criterion, affected behavior, environment and required freshness still match. Run checks for changed or uncovered risks and any mandated suite. Use representative operators and environments to validate workflow outcomes. Keep tests planned, locally exercised, or accepted according to the evidence actually obtained.
+- Distinguish prerequisites for implementation from gates for acceptance or release. Block only the work that depends on a missing condition. When reviewing delivery behavior, use the [regression cases](references/planning-and-evidence.md#delivery-regression-cases).
 - For an autonomous run, define completion against the scoped backlog and release gates. Record exact blockers, progress independent work, and retain planned checks when people, equipment, or access are unavailable. Make incremental commits and push only as authorized by the user and repository policy.

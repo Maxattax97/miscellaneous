@@ -27,3 +27,12 @@ Use the existing format or the smallest usable equivalent.
 A release is a scope boundary. Priority orders ready work within that boundary. Evaluate impact by frequency, consequence, confidence in safe recovery, and whether the work unblocks a valuable flow. Treat a delivery group as complete when its required children are complete. Preserve the distinction between blocking dependencies, useful coordination, and prerequisites outside the backlog.
 
 For a linked backlog and Mermaid diagram, check that the ticket IDs are unique, every dependency names an existing ticket, and the graph is acyclic. Compare the declared diagram nodes and edges against the backlog, including isolated tickets. Keep the underlying relationships in one source and derive other views from them. For requirements, check both trace directions, story coverage or dispositions, matching test IDs and existence of ticket references. These structural checks complement execution evidence.
+
+## Delivery regression cases
+
+| Starting state and request | Expected actions and stopping point |
+| --- | --- |
+| A traced ticket is ready. The user asks only for a revised dependency order. | Update and check the order and affected links. Stop before implementation. |
+| Same ticket, now authorized for implementation. The baseline already covers it. | Implement and test the slice against its linked criteria. Keep existing IDs and skip rebuilding the plan. |
+| Only the ticket wording changed. The same build and setup passed the unchanged criterion and evidence is current. | Cite the result without repeating the run. If the criterion now adds recovery after interruption, test that gap before claiming coverage. |
+| The user authorized the release backlog. Hardware acceptance of A is pending. B needs only A's verified local interface. C requires hardware approval. | Keep acceptance open, implement and test B, and retain C's explicit blocker. Continue through other ready tickets without claiming release readiness. |
