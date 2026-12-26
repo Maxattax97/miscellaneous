@@ -8,7 +8,7 @@ In Herdr, load the `herdr` skill, confirm context and check relevant CLI help be
 
 ## Scope and stopping
 
-The approved event-driven `chief` inbox is independent of project monitoring. It remains armed until an explicit Chief or listener stop, including between projects and after Watchdog release. A listener stop alone does not cancel assigned work. An explicit Chief stop closes both. The following run limits govern task monitoring. Inbox delivery never renews a run or authorizes general monitoring.
+The approved event-driven `chief` listener for messages, registered decisions and expected replies is independent of project monitoring. It remains armed until an explicit Chief or listener stop, including between projects and after Watchdog release. A listener stop alone does not cancel assigned work. An explicit Chief stop closes both. The following run limits govern task monitoring. Event delivery never renews a run or authorizes general monitoring.
 
 - A requested one-time check ends after one bounded observation and report. During active coordination, Chief can wait for assigned work and handle blockers. Recurring monitoring requires explicit operator authorization. Record a unique run ID, targets, owner, finite deadline or completion condition and stop instructions before arming it. A sustained session alone grants no standing watch.
 - Never schedule a future prompt to yourself, directly or through another agent, timer, job or bridge. No reciprocal reminders or restarts. A wait timeout, unchanged state or generic “reconcile and re-arm” message cannot justify another model turn. A real task deadline or explicit operator checkpoint may trigger one check when due. Record it as handled and never roll it forward automatically.

@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import json
 import os
+import selectors
 import stat
 import subprocess  # nosec B404
 import sys
@@ -50,6 +51,21 @@ def load():
         pending is not None and (not valid_id(pending) or pending <= data["cursor"])
     ):
         raise Failure("invalid cursor state")
+    data.setdefault("tracked", {"decision": {}, "reply": {}})
+    data.setdefault("tracking_failed", {"decision": [], "reply": []})
+    data.setdefault("events", [])
+    data.setdefault("events_pending", None)
+    data.setdefault("events_delivery", None)
+    batch = data["events_pending"]
+    if bool(data["events"]) != (batch is not None) or (
+        batch is not None
+        and (
+            not valid_id(batch)
+            or batch != data.get("events_ack", 0) + 1
+            or data["events_delivery"] not in ("submitted", "uncertain")
+        )
+    ):
+        raise Failure("invalid event batch")
     return data
 
 
@@ -105,7 +121,9 @@ def acknowledge(last):
             raise Failure("acknowledgment does not cover pending wake")
         data.update(cursor=last, pending=None, delivery=None)
         if data["state"] == "pending":
-            data.update(state="acknowledged", failure=None)
+            data["state"] = "acknowledged"
+            if data["events_delivery"] != "uncertain":
+                data["failure"] = None
         save(data)
 
 
@@ -162,59 +180,201 @@ def ready(args, data):
     return agent["agent_status"] in ("idle", "done")
 
 
-def wait_message(args, data):
-    command = [
-        "aviary",
-        "wait-inbox",
-        args.address,
-        "chief",
-        "--after",
-        str(data["cursor"]),
-        "--announce-presence",
-    ]
-    with subprocess.Popen(  # nosec B603
-        command,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    ) as child:
-        try:
-            while True:
-                try:
-                    raw, _ = child.communicate(timeout=60)
-                    break
-                except subprocess.TimeoutExpired:
-                    ready(args, data)
-        finally:
-            if child.poll() is None:
-                child.kill()
-        if child.returncode:
-            raise Failure("Aviary wait failed", 1)
-    event = decode(raw)
-    number = event.get("id")
-    if not valid_id(number) or number <= data["cursor"] or event.get("message") is None:
-        raise Failure("invalid inbox event")
-    return number
-
-
-def submit(args, data, number):
-    # Serialize ack with publication. A crash on either side of submission
-    # leaves the same durable pending ID, never an automatic second attempt.
+def update_events(args):
     with lock("inbox.state.lock"):
-        data.update(
-            state="pending",
-            pending=number,
-            delivery="uncertain",
-            failure="verify delivery before acknowledgment",
-        )
+        data = load()
+        if data["cursor"] is None:
+            raise Failure("initialize listener first")
+        verify_database(data)
+        tracked = data["tracked"]
+        retired = data.setdefault("retired", {"decision": [], "reply": []})
+        if args.command == "track":
+            for number in args.ids:
+                if not valid_id(number) or not number:
+                    raise Failure("invalid tracking ID")
+                failed = data["tracking_failed"][args.kind]
+                if number in failed:
+                    failed.remove(number)
+                if number not in retired[args.kind]:
+                    tracked[args.kind].setdefault(str(number), 0)
+        else:
+            if args.batch != data["events_pending"]:
+                if args.batch == data.get("events_ack"):
+                    return
+                raise Failure("wrong events batch")
+            for event in data["events"]:
+                kind, number = event["kind"], event["id"]
+                if event["outcome"] == "deferred":
+                    tracked[kind][str(number)] = event["deferred_event"]
+                else:
+                    del tracked[kind][str(number)]
+                    retired[kind].append(number)
+            data.update(
+                events=[],
+                events_pending=None,
+                events_delivery=None,
+                events_ack=args.batch,
+            )
         save(data)
+
+
+def commands(data):
+    address = data["stream"]["address"]
+    if data["pending"] is None:
+        yield ("inbox", data["cursor"]), [
+            "wait-inbox",
+            address,
+            "chief",
+            "--after",
+            str(data["cursor"]),
+            "--announce-presence",
+        ]
+    if data["events_pending"] is None:
+        for kind, items in data["tracked"].items():
+            for number, after in items.items():
+                if int(number) in data["tracking_failed"][kind]:
+                    continue
+                command = (
+                    ["wait-message", address, number]
+                    if kind == "reply"
+                    else ["wait", address, number, "--after-event", str(after)]
+                )
+                yield (kind, int(number)), command
+
+
+def outcome(key, raw, data):
+    kind, number = key
+    event = decode(raw)
+    item = event.get("id")
+    if not valid_id(item):
+        raise Failure("invalid event ID")
+    if kind == "inbox":
+        if item <= number or event.get("message") is None:
+            raise Failure("invalid inbox event")
+        return item
+    if item != number:
+        raise Failure("wrong tracked ID")
+    meta = dict(kind=kind, id=number)
+    if kind == "reply":
+        if event.get("response") is not None:
+            return dict(meta, outcome="response")
+    elif event.get("answer") is not None:
+        return dict(meta, outcome="answer")
+    else:
+        replacement = event.get("superseded_message_id")
+        deferred = event.get("deferred_event")
+        if valid_id(replacement) and replacement:
+            return dict(meta, outcome="superseded", superseded_message_id=replacement)
+        if valid_id(deferred) and deferred > data["tracked"][kind][str(number)]:
+            return dict(meta, outcome="deferred", deferred_event=deferred)
+    raise Failure("invalid tracked outcome")
+
+
+def submit(args, data, results):
+    # Freeze each batch before submission, even if delivery becomes uncertain.
+    inbox = ("inbox", data["cursor"])
+    if inbox in results:
+        number = results.pop(inbox)
+        data["pending"] = number
+        field = "delivery"
         prompt = f"Chief inbox {number}"
-        try:
-            herdr("agent", "prompt", args.pane, prompt)
-        except (Failure, OSError, KeyError, TypeError):
-            return
-        data.update(delivery="submitted", failure=None)
-        save(data)
+    else:
+        number = data.get("events_ack", 0) + 1
+        data.update(events_pending=number, events=list(results.values()))
+        results.clear()
+        field = "events_delivery"
+        prompt = f"Chief events {number}"
+    data.update(state="pending", failure="verify delivery before acknowledgment")
+    data[field] = "uncertain"
+    save(data)
+    try:
+        herdr("agent", "prompt", args.pane, prompt)
+    except (Failure, OSError, KeyError, TypeError):
+        return
+    data[field] = "submitted"
+    if "uncertain" not in (data["delivery"], data["events_delivery"]):
+        data["failure"] = None
+    save(data)
+
+
+def finish_wait(child, key, data):
+    try:
+        raw, _ = child.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+        raise Failure("Aviary output stalled", 1) from None
+    if child.returncode:
+        raise Failure("Aviary wait failed", 1)
+    return outcome(key, raw, data)
+
+
+def multiplex(args, selector, children):
+    # Local timeouts notice registrations/acks and check target liveness.
+    # Only native blocking waits contact Aviary, one per outstanding ID.
+    results = {}
+    check = 0.0
+    previous_batch = None
+    while True:
+        with lock("inbox.state.lock"):
+            data = load()
+            # A later result may arrive while an earlier batch is awaiting ack.
+            # Keep it separate. The native wait can replay it after a restart.
+            sendable = bool(results) and (
+                ("inbox", data["cursor"]) in results or data["events_pending"] is None
+            )
+            if sendable and previous_batch and not data["events_pending"]:
+                check = 0.0
+            previous_batch = data["events_pending"]
+            if time.monotonic() >= check:
+                available = ready(args, data)
+                check = time.monotonic() + (3 if sendable else 60)
+                if sendable and available:
+                    submit(args, data, results)
+                    check = time.monotonic() + (1 if results else 60)
+                    continue
+            state = (
+                "busy"
+                if sendable
+                else "pending" if data["events"] or data["pending"] else "listening"
+            )
+            if state != data["state"]:
+                data["state"] = state
+                data["failure"] = (
+                    "verify delivery before acknowledgment"
+                    if "uncertain" in (data["delivery"], data["events_delivery"])
+                    else None
+                )
+                save(data)
+        for key, command in commands(data):
+            if key in children or key in results:
+                continue
+            child = subprocess.Popen(  # nosec B603, B607
+                ["aviary", *command],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+            children[key] = child
+            selector.register(child.stdout, selectors.EVENT_READ, key)
+        timeout = min(0.5, max(0, check - time.monotonic()))
+        for readable, _ in selector.select(timeout):
+            key = readable.data
+            child = children.pop(key)
+            selector.unregister(readable.fileobj)
+            try:
+                results[key] = finish_wait(child, key, data)
+            except Failure:
+                kind, number = key
+                if kind == "inbox":
+                    raise
+                # Park only this ID. Explicit registration is the retry signal.
+                with lock("inbox.state.lock"):
+                    latest = load()
+                    latest["tracking_failed"][kind].append(number)
+                    save(latest)
+                continue
+            check = min(check, time.monotonic() + 0.15)
 
 
 def listen(args):
@@ -237,40 +397,14 @@ def listen(args):
             pgid=args.pgid,
         )
         save(data)
-    while True:
-        with lock("inbox.state.lock"):
-            data = load()
-            if data["pending"] is None:
-                data.update(state="starting", failure=None)
-            else:
-                data.update(
-                    state="pending",
-                    failure=(
-                        "verify delivery before acknowledgment"
-                        if data["delivery"] != "submitted"
-                        else None
-                    ),
-                )
-            save(data)
-        ready(args, data)
-        if data["pending"] is not None:
-            checked = time.monotonic()
-            while data["pending"] is not None:
-                time.sleep(1)
-                data = load()
-                if time.monotonic() - checked >= 60:
-                    ready(args, data)
-                    checked = time.monotonic()
-            continue
-        data.update(state="listening")
-        save(data)
-        number = wait_message(args, data)
-        while not ready(args, data):
-            if data["state"] != "busy":
-                data.update(state="busy")
-                save(data)
-            time.sleep(3)
-        submit(args, data, number)
+    children = {}
+    with selectors.DefaultSelector() as selector:
+        try:
+            multiplex(args, selector, children)
+        finally:
+            for child in children.values():
+                child.kill()
+                child.wait()
 
 
 def main():
@@ -278,6 +412,10 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status")
     commands.add_parser("ack").add_argument("last", type=int)
+    track = commands.add_parser("track")
+    track.add_argument("kind", choices=("decision", "reply"))
+    track.add_argument("ids", type=int, nargs="+")
+    commands.add_parser("ack-events").add_argument("batch", type=int)
     run = commands.add_parser("run")
     for name in ("address", "database", "pane", "terminal", "pgid", "after"):
         run.add_argument(
@@ -292,6 +430,8 @@ def main():
         return status()
     if args.command == "ack":
         return acknowledge(args.last)
+    if args.command in ("track", "ack-events"):
+        return update_events(args)
     with ExitStack() as stack:
         # Serialize the nonblocking probe with status, which briefly takes the same lock.
         with lock("inbox.state.lock"):

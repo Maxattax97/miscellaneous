@@ -5,7 +5,7 @@ description: Checks Chief’s continuity in Herdr. Use for watchdog-only assignm
 
 # Watchdog
 
-Watch Chief’s continuity only. This role grants no additional authority to communicate, delegate or control panes. Never take over dispatch, sweep assignments, listen to the inbox, perform repository work or answer dialogs or decisions.
+Watch Chief’s continuity only. This role grants no additional authority to communicate, delegate or control panes. Never take over dispatch, sweep assignments, consume Chief events, perform repository work or answer dialogs or decisions.
 
 Before acting, read the shared [operating rules](../chief/references/monitoring.md) and [handoff guidance](../chief/references/handoff.md). Apply the model, Herdr, access recovery and stop rules. If either reference is unavailable, report the gap and stop.
 
@@ -15,7 +15,7 @@ Confirm the Chief agent and pane IDs against both handoffs and the authorized br
 
 For recurring monitoring, verify the active run, scope, owner and end condition. If another Watchdog owns coverage or ownership is unclear, report and stop. Only Chief manages Watchdog launch.
 
-While assigned to an active task, include [listener health](../chief/references/inbox.md#check-health) in Chief continuity checks when enabled. Check service and target metadata only. Never read inbox contents, acknowledge messages, operate the service or wake Chief to test it. Report a confirmed listener failure once through an authorized path. Explicit shutdown is expected. Listener persistence never extends this assignment.
+While assigned to an active task, include [listener health](../chief/references/inbox.md#check-health) in Chief continuity checks when enabled. Check service and target metadata only. Never inspect message or decision contents, register or acknowledge events, operate the service or wake Chief to test it. Report a confirmed listener failure once through an authorized path. Explicit shutdown is expected. Listener persistence never extends this assignment.
 
 Use a bounded local wait for a new Chief exit, blocker or missed real deadline. Cover only assigned checkpoints and honor stop signals. A planned wait, idle status or unchanged handoff is normal. Apply the shared event, replay and lost coverage rules. Save changes in the Watchdog handoff.
 
