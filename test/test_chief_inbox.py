@@ -38,8 +38,9 @@ elif args[:2] == ["pane","process-info"]:
     info = dict(pane_id="w8:p1",foreground_process_group_id=123)
     print(json.dumps({"result":{"process_info":info}}))
 elif args[:2] == ["agent","prompt"]:
+    expected = "15" if Path("calls").exists() else "11"
     with open("calls","a") as out:
-        print(args[2], "leaked" if "PRIVATE_FIXTURE" in str(args) else "clean",file=out)
+        print(args[2], "clean" if args[3:] == ["Chief inbox " + expected] else "invalid",file=out)
     if Path("fail").exists():
         sys.exit(1)
     print(json.dumps({"result":{"ok":True}}))
