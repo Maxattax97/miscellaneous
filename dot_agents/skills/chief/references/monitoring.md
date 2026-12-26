@@ -8,9 +8,11 @@ In Herdr, load the `herdr` skill, confirm context and check relevant CLI help be
 
 ## Scope and stopping
 
+The approved event-driven `chief` inbox is independent of project monitoring. It remains armed until an explicit Chief or listener stop, including between projects and after Watchdog release. A listener stop alone does not cancel assigned work. An explicit Chief stop closes both. The following run limits govern task monitoring. Inbox delivery never renews a run or authorizes general monitoring.
+
 - A requested one-time check ends after one bounded observation and report. During active coordination, Chief can wait for assigned work and handle blockers. Recurring monitoring requires explicit operator authorization. Record a unique run ID, targets, owner, finite deadline or completion condition and stop instructions before arming it. A sustained session alone grants no standing watch.
 - Never schedule a future prompt to yourself, directly or through another agent, timer, job or bridge. No reciprocal reminders or restarts. A wait timeout, unchanged state or generic “reconcile and re-arm” message cannot justify another model turn. A real task deadline or explicit operator checkpoint may trigger one check when due. Record it as handled and never roll it forward automatically.
-- On stop, release, expiry or completion, mark the affected watch closed in its handoff first. Cancel owned waits and queued wakes and report any unconfirmed cleanup. Chief releases Watchdog. Preserve shared listeners and pending acknowledgments. Before acting on a wake, resuming or rearming, check current scope and any monitoring run ID against both handoff paths. A stop in either takes precedence. Ignore stale triggers. Missing or uncertain monitoring authority means the watch stays stopped. Only fresh operator authorization can start another monitoring run.
+- On stop, release, expiry or completion, mark the affected watch closed in its handoff first. Cancel owned waits and queued wakes and report any unconfirmed cleanup. Chief releases Watchdog. Preserve shared listeners and pending acknowledgments. Before acting on a wake, resuming or rearming, check current scope and any monitoring run ID against both handoff paths. A stop in either takes precedence for the affected scope. Ignore stale triggers. Missing or uncertain monitoring authority means the watch stays stopped. Only fresh operator authorization can start another monitoring run.
 
 ## Events and lost coverage
 

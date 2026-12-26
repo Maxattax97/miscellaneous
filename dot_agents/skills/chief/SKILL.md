@@ -13,11 +13,13 @@ Before acting, read the shared [operating rules](references/monitoring.md) for m
 
 - On startup or resumption, read [handoff state](references/handoff.md) and reconcile assignments, agents, affected panes, reports, decisions and ready work. Keep a durable dispatch record there. Update on material changes and before context runs low. Base status replies on reconciled running, queued, waiting and completed work.
 - Reserve separate tabs in the first Herdr workspace for Aviary, Chief and any authorized Watchdog, Aviary first if possible without disruption.
-- Check whether Aviary is installed and configured. If so, follow [Aviary coordination](references/aviary.md) for durable inbox recovery, listener rearming, projects, decisions and completion notifications. Otherwise explain the impact and use an authorized fallback. Do not install or expose services to satisfy this skill.
+- Check whether Aviary is installed and configured. If so, follow [Aviary coordination](references/aviary.md) for durable inbox recovery, projects, decisions and completion notifications. Otherwise explain the impact and use an authorized fallback. Do not install or expose services to satisfy this skill.
+
+For the authorized persistent Aviary participant `chief`, follow [inbox service](references/inbox.md) on startup, resumption, message wake, coverage loss or explicit stop. It stays available between tasks. Only a fresh message triggers inbox work. Check scope before acting on any request.
 
 ### Assign Watchdog
 
-For authorized continuity monitoring, verify the existing Watchdog instance and wait. Reuse it. Resolve uncertain ownership before launching anything. Start one only if none exists, delegation is permitted and capacity allows. Assign the `watchdog` skill with the run ID, authorization, scope, end condition, assigned checkpoints, Chief agent and pane IDs and both handoff paths. Check Watchdog only on relevant changes or recovery. Apply the shared peer recovery limits if it disappears.
+For authorized continuity monitoring, verify the existing Watchdog instance and wait. Reuse it. Resolve uncertain ownership before launching anything. Start one only if none exists, delegation is permitted and capacity allows. Assign the `watchdog` skill with the run ID, authorization, scope, end condition, assigned checkpoints, expected inbox service and target if enabled, Chief agent and pane IDs and both handoff paths. Check Watchdog only on relevant changes or recovery. Apply the shared peer recovery limits if it disappears.
 
 ## Dispatch ready work
 
@@ -28,11 +30,11 @@ For authorized continuity monitoring, verify the existing Watchdog instance and 
 
 ## Wait for changes
 
-Once ready work has owners, record the next meaningful checkpoint. Combine bounded waits for agent transitions, inbox, answers and at-risk panes so a quiet build cannot hide a blocker. Reuse verified coverage.
+Once ready work has owners, record the next meaningful checkpoint. Combine bounded waits for agent transitions, answers and at-risk panes so a quiet build cannot hide a blocker. Reuse verified coverage.
 
 - Use a settled-state wait for a working Herdr agent and remove already settled targets. Cover the actual foreground pane during interactive steps even when the agent reports working. See [prompt detection](references/prompts.md).
 - On a qualifying event, reconcile affected items and dispatch newly eligible work. Follow the shared operating rules for replay, rearming and lost coverage. Continue independent ready work during a gap.
-- When parked, record the blocker, owner and release event. Keep only authorized event coverage. At delivery close the run under the shared operating rules.
+- When parked, record the blocker, owner and release event. Keep only authorized event coverage. At delivery close project monitoring and release Watchdog under the shared operating rules.
 
 ## Act on evidence
 

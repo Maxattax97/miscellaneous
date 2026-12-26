@@ -12,7 +12,9 @@ Watchdog records only its scope, Chief identifiers, continuity evidence, waits, 
 Objective, Chief and watchdog identifiers, standing user instructions, and constraints.
 ## Running
 Work item and assignment or claim reference, agent, workspace and pane, relevant external pane IDs and who can act there, worktree and branch, dispatch and observed start state, last progress evidence, next checkpoint, wake source, coverage gaps and next check, Aviary project ID and owners, latest work report and linked blocker decisions.
-## Listeners
+## Chief inbox
+Separate standing authorization or explicit stop, service unit, participant, endpoint and database identity, verified target, processed cursor, pending delivery, handling evidence, helper acknowledgment, health and cleanup or recovery needed. Keep stop state across projects.
+## Project watches
 Monitoring authorization, run ID, scope, end condition, active or closed state and cleanup status. Per source record owner and wait handle, last transition, handled checkpoints and interventions, service database and participant, processed cursors, outstanding request IDs and recovery steps.
 ## Queued
 Task and verbatim intent, intended owner, direct prerequisites, authorization or decision needed, and release condition.
