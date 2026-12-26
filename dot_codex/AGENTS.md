@@ -61,10 +61,11 @@ starting that agent. Policy changes do not switch an already-running session;
 verify the runtime supports an exact identifier before claiming that it can be
 selected. Do not substitute a different model or effort when one is unavailable.
 
-For skill authoring, use `writing-skills` and select the planning tier even for
-small edits. If the current Codex thread lacks that assignment, delegate the
-writing to a verified planning agent. For Claude and Open Source, keep skill
-writing on the primary thread so fixed secondary assignments stay intact.
+For skill authoring, load `~/.agents/skills/skill-creator/SKILL.md` and select
+the planning tier even for small edits. If the current Codex thread lacks
+that assignment, delegate writing to a verified planning agent.
+For Claude and Open Source, keep skill writing on the primary thread so
+fixed secondary assignments stay intact.
 Running a skill uses the role appropriate to the underlying task.
 
 Prefer one context-owning main agent when coherent understanding matters. The

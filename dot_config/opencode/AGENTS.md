@@ -11,9 +11,9 @@ wall-clock engineering throughput, and API cost. Use only the following provider
 | Codex | GPT-6.1 Sol Low | GPT-6 Luna Medium |
 | Open Source | MiMo-V2.6-Pro | MiMo-V2.6-Flash |
 
-For writing or revising agent skills, use `writing-skills`. Codex skill authors
-require GPT-6.3 Astra Medium (`gpt-6.3-astra`, `medium`), including delegated
-authors. Verify support before dispatch. Keep Claude and Open Source authoring
+For skill authoring, load `~/.agents/skills/skill-creator/SKILL.md`.
+All Codex skill authors require GPT-6.3 Astra Medium (`gpt-6.3-astra`, `medium`).
+Verify support before dispatch. Keep Claude and Open Source authoring
 on the primary thread. Running a skill follows ordinary task routing.
 
 Outside that authoring exception, the main chat thread must use the primary.
